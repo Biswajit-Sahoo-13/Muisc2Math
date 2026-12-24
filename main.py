@@ -11,6 +11,14 @@ Unified pipeline:
 - run-all: Complete end-to-end benchmark demonstration
 - math-daw: Render a Math-DAW project (equation tracks) to WAV
 - math-daw-demo: Render all preset demos with waveform plots
+- res / res-recommend: The RES engine loop (song -> equations ledger;
+  run with --preset fast|standard|full|full-stems) and its iteration
+  budget recommender
+- serve: The local API the browser extension talks to (127.0.0.1:8765)
+- discover-equations / fit-formula: formula-bank equation discovery
+- tone-id / tone-remake: Shazam-style toneprint identification and remake
+- sms-remake / recreate-song / viral-phonk: song recreation demos
+- llm-backends: list the configured headless LLM backends
 """
 
 from __future__ import annotations
@@ -393,9 +401,53 @@ def cmd_serve(args: argparse.Namespace) -> None:
     serve(host=args.host, port=args.port)
 
 
+def _apply_res_preset(args: argparse.Namespace) -> argparse.Namespace:
+    """Materialize the RES flags, honouring ``--preset``.
+
+    The affected flags default to ``None`` so "user passed it" and "user
+    left it" are distinguishable; a preset fills only the flags the user
+    did not pass, and the engine defaults apply when there is no preset.
+    The preset table itself lives in ``src/res_presets.py`` - the same
+    registry the extension and the API server use.
+    """
+    from src.res_presets import resolve
+
+    opts = {}
+    if getattr(args, "preset", None):
+        try:
+            opts = resolve(args.preset)
+        except ValueError as exc:
+            raise SystemExit(f"m2m res: {exc}") from None
+
+    def eff(name, key, default):
+        v = getattr(args, name, None)
+        if v is not None:
+            return v
+        return opts.get(key, default)
+
+    args.iterations = eff("iterations", "iterations", 6)
+    args.noise = eff("noise", "enable_noise", False)
+    args.spectral_lane = eff("spectral_lane", "spectral_lane", False)
+    args.joint_refine = eff("joint_refine", "joint_refine", False)
+    args.polish = eff("polish", "polish", False)
+    args.mrstft_lane = eff("mrstft_lane", "mrstft_lane", False)
+    args.energy_parity = eff("energy_parity", None, False)
+    args.parity_mode = eff("parity_mode", "parity_mode", "ls")
+    stems_preset = opts.get("stem_mode", "none")
+    if getattr(args, "stems", None) is None and stems_preset != "none":
+        args.stems = stems_preset
+    return args
+
+
 def cmd_res(args: argparse.Namespace) -> None:
     """RES: Reverse Engineer a Song - build evidence, hypothesize, verify, ledger."""
+    args = _apply_res_preset(args)
     if getattr(args, "stems", None):
+        if float(getattr(args, "spectral_fill", 0.0) or 0.0) > 0.0:
+            raise SystemExit(
+                "m2m res: --spectral-fill is not supported with --stems yet "
+                "(it applies to the single-mix path only)"
+            )
         from src.res_loop import run_stems_res_loop
         stems_arg = args.stems
         print(f"[*] RES Multi-Track Stem Mode ('{stems_arg}') on '{args.input}'")
@@ -418,6 +470,8 @@ def cmd_res(args: argparse.Namespace) -> None:
             energy_parity=bool(getattr(args, "energy_parity", False)),
             parity_mode=getattr(args, "parity_mode", "ls"),
             polish=bool(getattr(args, "polish", False)),
+            mrstft_lane=bool(getattr(args, "mrstft_lane", False)),
+            joint_refine=bool(getattr(args, "joint_refine", False)),
         )
         print("\n=== Multi-Track Stem Ledger (res/2.0-multitrack) ===")
         for s_name in ("bass", "drums", "vocals", "other"):
@@ -781,9 +835,104 @@ def cmd_fit_formula(args: argparse.Namespace) -> None:
         print(f"[+] Saved reconstructed audio -> {args.output_wav}")
 
 
+def _kb(n: int) -> str:
+    return f"{n:,} bytes" if n < 10_000 else f"{n / 1000:.1f} KB"
+
+
+def _print_match(r: dict) -> None:
+    """The report of a beat conversion, in words."""
+    print(f"Tempo:            {r['bpm']:g} BPM")
+    print(f"Hits kept:        {r['hits_kept_pct']}% of the song's hits are within 30 ms")
+    if r["held_bass_in_tune_pct"] is not None:
+        print(f"Held bass notes:  {r['held_bass_in_tune_pct']}% in tune, {r['held_bass_cents_off']} cents off on average")
+    print(f"Bass waveform:    {r['bass_waveform_corr']} correlation below 150 Hz")
+    if r["drop_error_ms"] is not None:
+        print(f"Drop:             {r['drop_original_s']} s in the song, {r['drop_recreated_s']} s in the equations")
+
+
+def cmd_beat(args: argparse.Namespace) -> None:
+    """Turn a song into beat equations small enough to send as a message."""
+    from src.beat_song import load_song, song_to_beat, write_song
+
+    src = Path(args.input)
+    try:
+        y, sr = load_song(src, start=args.start, duration=args.duration)
+        print(f"[*] Measuring {len(y) / sr:.1f} s of {src.name}...")
+        result = song_to_beat(y, sr, name=args.name or src.stem, quality=args.quality, bpm=args.bpm)
+    except (FileNotFoundError, ValueError) as exc:
+        raise SystemExit(f"m2m beat: {exc}") from None
+    import hashlib
+
+    # A number without the bytes it was measured on cannot be repeated.
+    result["report"]["source"] = {
+        "name": src.name, "bytes": src.stat().st_size,
+        "sha256": hashlib.sha256(src.read_bytes()).hexdigest(),
+        "start_s": args.start, "duration_s": args.duration,
+    }
+    paths = write_song(result, args.output_dir, src.stem)
+    r = result["report"]
+    ratio = f", {src.stat().st_size / r['bytes']:,.0f} times smaller than {src.name}" if args.start == 0 and args.duration is None else ""
+    print(f"\nThe song is now {_kb(r['bytes'])} ({r['bits_per_second']} bits per second{ratio}).")
+    if "waves" in r:
+        print(f"It is the sum of {r['waves']:,} cosine waves and matches {r['waveform_match_pct']} % of the waveform's power.")
+    else:
+        _print_match(r)
+    print(f"\nPlay it:          {paths.get('page') or 'm2m unpack -i ' + paths['m2m']}")
+    print(f"Send it:          {paths['m2m']}")
+    print(f"Sound file:       {paths['wav']}")
+    print(f"Every equation:   {paths['text']}")
+
+
+def cmd_pack(args: argparse.Namespace) -> None:
+    """Pack a Math-DAW project or a RES ledger into one .m2m file."""
+    from src.m2m_file import pack
+
+    src = Path(args.input)
+    try:
+        model = json.loads(src.read_text(encoding="utf-8"))
+        original = None
+        if args.exact:
+            from src.analysis import load_audio
+
+            original, _ = load_audio(args.exact, target_sr=None)
+            original = original[: int(model.get("n_samples", len(original)))]
+        data = pack(model, exact=original)
+    except (OSError, ValueError, KeyError) as exc:
+        raise SystemExit(f"m2m pack: {exc}") from None
+    out = Path(args.output or src.with_suffix(".m2m"))
+    out.write_bytes(data)
+    print(f"{out}: {_kb(len(data))}")
+    if original is not None:
+        import io
+        import soundfile as sf
+
+        buf = io.BytesIO()
+        sf.write(buf, original, int(model["sample_rate"]), format="FLAC", subtype="PCM_16")
+        flac = len(buf.getvalue())
+        print(f"Unpacks to the original's own samples. Plain FLAC of the same audio: {_kb(flac)}"
+              + (" - smaller, so send that if you do not need the equations." if flac < len(data) else "."))
+
+
+def cmd_unpack(args: argparse.Namespace) -> None:
+    """Turn an .m2m file back into sound."""
+    import soundfile as sf
+    from src.exact_codec import ExactReconstructionError
+    from src.m2m_file import M2MFormatError, render_file
+
+    src = Path(args.input)
+    try:
+        data = src.read_bytes()
+        audio, sr = render_file(data)
+    except (OSError, M2MFormatError, ExactReconstructionError) as exc:
+        raise SystemExit(f"m2m unpack: {exc}") from None
+    out = Path(args.output or src.with_suffix(".wav"))
+    sf.write(str(out), audio, sr, subtype=args.subtype)
+    print(f"{out}: {len(audio) / sr:.1f} s of sound from {_kb(len(data))}")
+
+
 def cmd_recreate_song(args: argparse.Namespace) -> None:
-    """Reconstruct an input audio file into Math-DAW equation tracks."""
-    print(f"[*] Recreating song '{args.input}' into Math-DAW equation tracks...")
+    """Rebuild a song from its own measured beat equations."""
+    print(f"[*] Recreating song '{args.input}' from its own beat...")
     res = recreate_and_evaluate_song(
         input_audio_path=args.input,
         output_dir=args.output_dir,
@@ -794,9 +943,12 @@ def cmd_recreate_song(args: argparse.Namespace) -> None:
     print(f"Status:            {res['status']}")
     print(f"BPM:               {res['bpm']}")
     print(f"Duration:          {res['duration']}s")
-    print(f"Tracks:            {', '.join(res['tracks'])}")
+    print(f"Layers:            {', '.join(res['tracks'])}")
+    print(f"Hits kept:         {res['report']['hits_kept_pct']}%")
     print(f"Spectral CQT MSE:  {res['spectral_cqt_mse']:.6f}")
-    print(f"Project JSON:      {res['project_json']}")
+    print(f"Song file (.m2m):  {res['m2m']} ({_kb(res['report']['bytes'])})")
+    if res["page"]:
+        print(f"Player page:       {res['page']}")
     print(f"Reconstructed WAV: {res['recreated_wav']}")
     print(f"Comparison Plot:   {res['comparison_plot']}")
 
@@ -1100,7 +1252,14 @@ def main() -> None:
         "--window", "-w", type=float, default=2.5,
         help="Evidence section length in seconds (0 = whole signal)",
     )
-    p_res.add_argument("--iterations", type=int, default=6, help="Max RES loop iterations")
+    p_res.add_argument("--iterations", type=int, default=None,
+                       help="Max RES loop iterations (default 6; a preset can set it)")
+    p_res.add_argument(
+        "--preset", default=None,
+        help="Run with a named preset (the same registry the extension "
+             "uses, see src/res_presets.py). Explicit flags still override "
+             "the preset.",
+    )
     p_res.add_argument(
         "--auto-iterations", action="store_true",
         help="Run --iterations as a probe, measure the gain trend, then extend "
@@ -1121,19 +1280,19 @@ def main() -> None:
              "tournament); class A coordinate refit only",
     )
     p_res.add_argument(
-        "--spectral-lane", action="store_true",
+        "--spectral-lane", action="store_true", default=None,
         help="Allow stochastic sibilance/cymbal bursts to be accepted on "
              "log-spectral distance instead of waveform correlation",
     )
     p_res.add_argument(
-        "--mrstft-lane", action="store_true",
+        "--mrstft-lane", action="store_true", default=None,
         help="Flag-gated referee lane: accept an iteration on multi-"
              "resolution STFT improvement when waveform correlation stalls "
              "(the selection criterion of Yamamoto 2019 / DDSP). Default "
              "off - published numbers move only after re-measurement",
     )
     p_res.add_argument(
-        "--polish", action="store_true",
+        "--polish", action="store_true", default=None,
         help="Flag-gated lifter increment: continuously refine each "
              "partial's decay around the best grid value (bounded scalar "
              "optimization with the closed-form amplitude/phase projection "
@@ -1143,23 +1302,23 @@ def main() -> None:
     p_res.add_argument(
         "--k-hits", type=int, default=12,
         help="Percussive hits the hypothesis bank may nominate per section "
-             "(class C). The default 2 covers roughly one beat.",
+             "(class C). The default 12 covers roughly a bar of hits.",
     )
     p_res.add_argument(
-        "--energy-parity", action="store_true",
+        "--energy-parity", action="store_true", default=None,
         help="Refit the shipped render's loudness: one gain per section "
              "restores the source level (the referee's correlation is "
              "scale-invariant, so without this the render can ship far "
              "too quiet).",
     )
     p_res.add_argument(
-        "--parity-mode", choices=["ls", "rms"], default="ls",
+        "--parity-mode", choices=["ls", "rms"], default=None,
         help="With --energy-parity: 'ls' = least-squares gain (SNR-optimal, "
              "lands the render at corr x source RMS); 'rms' = loudness "
              "parity (sounds like the original, small SNR cost at low corr).",
     )
     p_res.add_argument(
-        "--joint-refine", action="store_true",
+        "--joint-refine", action="store_true", default=None,
         help="Jointly refit collision clusters (partials within ~10 Hz) "
              "with TRF least squares - decouples detuned 808 layers and "
              "unison beating that per-partial refits cannot.",
@@ -1170,7 +1329,7 @@ def main() -> None:
              "(class B).",
     )
     p_res.add_argument(
-        "--noise", action="store_true",
+        "--noise", action="store_true", default=None,
         help="Let the hypothesis bank model the residual with a stochastic "
              "class (LPC formant noise). A sum of sinusoids cannot express "
              "breath, air or sibilance, so this content is absent without it.",
@@ -1291,8 +1450,36 @@ def main() -> None:
     p_disc.add_argument("--max-terms", type=int, default=4, help="Max library-learning terms")
     p_disc.set_defaults(func=cmd_equation_discovery)
 
+    # beat / pack / unpack
+    p_beat = subparsers.add_parser(
+        "beat", help="Turn a song into beat equations: its tempo, hits, pitches and drop in a few KB")
+    p_beat.add_argument("--input", "-i", required=True, help="Song or video (MP3, WAV, FLAC, M4A, MP4...)")
+    p_beat.add_argument("--output-dir", "-o", default="data/output/beat", help="Where the files go (default: data/output/beat)")
+    p_beat.add_argument("--start", type=float, default=0.0, help="Start this many seconds in")
+    p_beat.add_argument("--duration", "-d", type=float, default=None, help="Seconds to convert (default: to the end)")
+    p_beat.add_argument("--quality", choices=("best", "good", "small", "high", "normal", "tiny"), default="best",
+                        help="best, good, small: the sound itself as cosine waves, for any song. "
+                             "high, normal, tiny: beat equations, a sketch in a few KB (default: best)")
+    p_beat.add_argument("--bpm", type=float, default=None, help="Tempo, if you know it (default: measured)")
+    p_beat.add_argument("--name", default=None, help="Title stored in the file (default: the file name)")
+    p_beat.set_defaults(func=cmd_beat)
+
+    p_pack = subparsers.add_parser(
+        "pack", help="Pack a Math-DAW project or a RES ledger (JSON) into one .m2m file")
+    p_pack.add_argument("--input", "-i", required=True, help="Project JSON or res_ledger.json")
+    p_pack.add_argument("--output", "-o", default=None, help="Output .m2m (default: next to the input)")
+    p_pack.add_argument("--exact", default=None, metavar="ORIGINAL",
+                        help="Also store what the equations miss, so the original comes back bit for bit (RES ledgers)")
+    p_pack.set_defaults(func=cmd_pack)
+
+    p_unpack = subparsers.add_parser("unpack", help="Turn an .m2m file back into sound")
+    p_unpack.add_argument("--input", "-i", required=True, help="An .m2m file")
+    p_unpack.add_argument("--output", "-o", default=None, help="Output WAV (default: next to the input)")
+    p_unpack.add_argument("--subtype", choices=("PCM_16", "PCM_24", "FLOAT"), default="PCM_24", help="WAV sample format")
+    p_unpack.set_defaults(func=cmd_unpack)
+
     # recreate-song
-    p_rec = subparsers.add_parser("recreate-song", help="Reconstruct song audio into multi-track Math-DAW equations")
+    p_rec = subparsers.add_parser("recreate-song", help="Rebuild a song from its own measured beat, with a comparison plot")
     p_rec.add_argument("--input", "-i", required=True, help="Input song audio (e.g., Metre - Lost.mp3)")
     p_rec.add_argument("--output-dir", "-o", default="data/output", help="Output directory")
     p_rec.add_argument("--duration", "-d", type=float, default=16.0, help="Duration in seconds (default: 16.0)")

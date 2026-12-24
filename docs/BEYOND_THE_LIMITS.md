@@ -283,6 +283,12 @@ lossless residual (the chase + FLAC-class remainder, Breaker 1C above)
 would be the first of its class: exact at full rate, scalable down to the
 compact equation sheet.
 
+**Measured (2026-12-24).** Built, and exact: the original's own samples come
+back, CRC-checked. It does not pay as compression. On the five frozen fixtures
+equations + residual weigh 4-40% more than plain FLAC of the same audio
+(`tools/size_report.py`), because the residual of an independent render is
+about as unpredictable as the source.
+
 Key sources: FLAC MD5 (Wikipedia); Trilobyte arXiv:2603.08683 (residual
 MAE 156 vs DAC 1,604 vs EnCodec 18,377); Opus transparency arXiv:2610.20246
 (160 kbps TOST p=0.024; 128 kbps transparent for general listeners only);

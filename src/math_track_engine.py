@@ -15,6 +15,7 @@ The engine provides pre-computed time variables to each equation:
     ph   — phase-continuous oscillator phase via cumsum (no clicks on pitch changes)
     rnd  — seeded white noise array (reproducible)
     beat — duration of one beat in seconds
+    x    — the reel variable: runs at the track's ``rate`` per second (beats without one)
 
 The four primitives that build all viral equation music:
     Loop     → (t mod T)            — rhythm, sequencing, bars
@@ -52,21 +53,40 @@ def freq2midi(freq: float) -> int:
 
 @dataclass
 class Track:
-    """A single equation track in the Math-DAW project."""
+    """A single equation track in the Math-DAW project.
+
+    ``steps_per_beat`` is the pattern's grid: 1 (the default) advances one
+    step per beat, 4 plays sixteenth notes. On a sub-beat grid ``None`` means
+    "no new hit", so the last hit keeps ringing and ``u`` keeps counting beats
+    since it; on the default one-step-per-beat grid ``None`` is a rest.
+
+    ``rate`` is for equations written in ``x``, the way the reels write them:
+    ``x`` runs at ``rate`` units per second, from zero at every hit (or from
+    the start when there is no pattern). ``6*exp(-3*mod(x,4))-3`` at 174 per
+    second repeats 43.5 times a second, which is the note it plays. Without a
+    rate, ``x`` counts beats.
+    """
     name: str
     equation: str
     pattern: Optional[List[Optional[int]]] = None  # MIDI notes; None = rest
     gain: float = 1.0
     pan: float = 0.0
+    steps_per_beat: int = 1
+    rate: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        out = {
             "name": self.name,
             "equation": self.equation,
             "pattern": self.pattern,
             "gain": self.gain,
             "pan": self.pan,
         }
+        if self.steps_per_beat != 1:
+            out["steps_per_beat"] = self.steps_per_beat
+        if self.rate:
+            out["rate"] = self.rate
+        return out
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Track":
@@ -76,6 +96,8 @@ class Track:
             pattern=d.get("pattern"),
             gain=d.get("gain", 1.0),
             pan=d.get("pan", 0.0),
+            steps_per_beat=max(1, int(d.get("steps_per_beat", 1))),
+            rate=float(d.get("rate", 0.0)),
         )
 
 
@@ -176,6 +198,47 @@ class Project:
         idx = s.astype(int) % len(pattern)
         return freq_per_step[idx], gate_per_step[idx]
 
+    def track_vars(
+        self, track: Track, t: np.ndarray, u: np.ndarray, s: np.ndarray, beat: float
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """``(u, s, n, g)`` on the track's own step grid.
+
+        The default grid returns the project's beat clock untouched. On a
+        sub-beat grid each hit restarts ``u`` and holds its note until the
+        next hit, which is how a drum pattern is read.
+        """
+        spb = max(1, int(track.steps_per_beat))
+        if spb == 1 or not track.pattern:
+            n, g = self.pattern_arrays(s, track.pattern)
+            return u, s, n, g
+        step = np.floor(t / beat * spb + 1e-9).astype(int)
+        n_steps = int(step[-1]) + 1 if step.size else 0
+        notes = [track.pattern[k % len(track.pattern)] for k in range(n_steps)]
+        last_hit = np.maximum.accumulate(
+            [k if m is not None else -1 for k, m in enumerate(notes)]
+        ) if n_steps else np.zeros(0, dtype=int)
+        freqs = np.array([midi2freq(notes[k]) if k >= 0 else 0.0 for k in last_hit])
+        hit = last_hit[step]
+        gate = (hit >= 0).astype(np.float64)
+        since = np.maximum(t / beat - np.maximum(hit, 0) / spb, 0.0) * gate
+        return since, step.astype(np.float64), freqs[step], gate
+
+    def hits(self, track: Track) -> List[Tuple[float, float, int]]:
+        """Every ``(start_s, length_s, midi)`` the track plays."""
+        spb = max(1, int(track.steps_per_beat))
+        step_s = 60.0 / self.bpm / spb
+        pattern = track.pattern or []
+        if not pattern:
+            return []
+        total = int(np.ceil(self.duration / step_s - 1e-9))
+        starts = [k for k in range(total) if pattern[k % len(pattern)] is not None]
+        out = []
+        for i, k in enumerate(starts):
+            nxt = starts[i + 1] if (spb > 1 and i + 1 < len(starts)) else (total if spb > 1 else k + 1)
+            end = min(nxt * step_s, self.duration)
+            out.append((k * step_s, end - k * step_s, int(pattern[k % len(pattern)])))
+        return out
+
     def to_dict(self) -> Dict[str, Any]:
         """Serialize the project to a JSON-compatible dict."""
         return {
@@ -258,7 +321,7 @@ def render(
     rendered_tracks: List[Tuple[str, np.ndarray]] = []
 
     for track in proj.tracks:
-        n, g = proj.pattern_arrays(s, track.pattern)
+        u_tr, s_tr, n, g = proj.track_vars(track, t, u, s, beat)
 
         # Phase-continuous oscillator: cumsum integrates instantaneous frequency
         # This prevents clicks/pops when pitch changes between steps
@@ -267,13 +330,15 @@ def render(
         # Build the namespace of variables available to the equation
         variables = {
             "t": t,
-            "u": u,
-            "s": s,
+            "u": u_tr,
+            "s": s_tr,
             "n": n,
             "g": g,
             "ph": ph,
             "rnd": rnd,
             "beat": beat,
+            "x": (track.rate * (u_tr * beat if track.pattern else t)
+                  if track.rate else t / beat),
         }
 
         try:

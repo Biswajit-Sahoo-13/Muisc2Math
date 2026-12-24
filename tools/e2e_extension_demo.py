@@ -30,14 +30,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 HOST = "127.0.0.1"
 SR = 22050
-PRESETS = {
-    "fast": "iterations=2&noise=0&lane=0&parity=ls",
-    "standard": "iterations=6&noise=1&lane=1&parity=rms",
-    "full": "iterations=8&noise=1&lane=1&parity=rms&polish=1&mrstft=1&joint=1",
-    # The 70.9%-recipe adaptation for 15 s: Demucs stems + everything on.
-    "full-stems": ("iterations=6&noise=1&lane=1&parity=rms&polish=1"
-                   "&mrstft=1&joint=1&stems=auto"),
-}
 
 
 def extension_style_wav(src_path: Path, seconds: float) -> bytes:
@@ -79,8 +71,17 @@ def main() -> None:
         r = conn.getresponse()
         print(f"[e2e] health: {r.status} {r.read().decode('utf-8')}")
 
+        # The preset contract comes from the registry, exactly like the
+        # extension's popup does - no local copy to drift.
+        conn.request("GET", "/api/presets")
+        r = conn.getresponse()
+        assert r.status == 200, f"/api/presets answered {r.status}"
+        registry = json.loads(r.read().decode("utf-8"))
+        assert preset in registry["presets"], (
+            f"preset {preset!r} not in registry: {list(registry['presets'])}"
+        )
         q = (f"/api/recreate?name=mona_lisa_{seconds:.0f}s.wav"
-             f"&duration={seconds:.0f}&{PRESETS[preset]}&audio=1")
+             f"&duration={seconds:.0f}&preset={preset}&audio=1")
         print(f"[e2e] POST {q} (preset={preset}) - engine running, "
               f"this takes minutes...")
         t0 = time.time()

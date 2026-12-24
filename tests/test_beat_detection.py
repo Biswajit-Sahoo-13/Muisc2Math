@@ -58,6 +58,23 @@ class TestBeatDetection(unittest.TestCase):
         self.assertIsInstance(frames, np.ndarray)
         self.assertIsInstance(times, np.ndarray)
 
+    def test_octave_disambiguation_fixes_halftime_trap(self):
+        sr = 22050
+        dur = 8.0
+        t = np.arange(int(sr * dur)) / sr
+        y = np.zeros_like(t)
+        # 130 BPM beat with strong accent every 2nd beat (creates 65 BPM half-time ACF peak)
+        period = 60.0 / 130.0
+        for idx_b, b in enumerate(np.arange(0.0, dur, period)):
+            idx = int(b * sr)
+            w = np.hanning(128)
+            amp = 1.0 if idx_b % 2 == 0 else 0.65
+            if idx + len(w) <= len(y):
+                y[idx:idx + len(w)] += amp * w * np.sin(2 * np.pi * 110.0 * t[:len(w)])
+        env, _ = compute_spectral_flux(y, sr=sr)
+        tempo_fixed, _, _ = estimate_tempo(env, sr=sr, octave_disambiguate=True)
+        self.assertAlmostEqual(tempo_fixed, 130.0, delta=6.0)
+
 
 if __name__ == "__main__":
     unittest.main()

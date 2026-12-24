@@ -6,7 +6,7 @@ Replaces raw ``eval()`` with an AST-walking evaluator that only permits:
 - Boolean operators: and, or, not
 - Numeric literals (int, float)
 - Whitelisted function calls (sin, cos, sinc, exp, tanh, etc.)
-- Whitelisted variable names (t, u, s, n, g, ph, rnd, beat, pi, e)
+- Whitelisted variable names (t, u, s, n, g, ph, rnd, beat, x, pi, e)
 
 This is critical for security: a malicious user could type
 ``__import__('os').system('rm -rf /')`` into an equation field.

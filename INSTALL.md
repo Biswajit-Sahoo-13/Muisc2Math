@@ -127,7 +127,7 @@ python main.py run-all
 python tools/verify_scoreboard.py
 ```
 
-`python main.py --help` lists all 19 commands.
+`python main.py --help` lists all 21 commands.
 
 ### Run the tests
 

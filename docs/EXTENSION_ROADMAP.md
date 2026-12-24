@@ -75,9 +75,10 @@ upload and the scoreboard evidence are the same kind of bytes.
   the sheet can be re-rendered/edited offline (`m2m synthesize` already
   renders equations from disk).
 - **A/B playback** in the popup: original vs recreation vs
-  equations+residual (exact mode, `src/exact_codec.py`) — "3.6% of the
-  size at ~70% fidelity, or 73% of the size at 100%" as a user-facing
-  choice.
+  beat equations (`POST /api/beat`, a few KB for a whole song, playable in
+  the popup with the decoder from `site/beat.html`). The exact mode is not a
+  smaller choice to offer: it weighs more than FLAC
+  (`docs/BEAT_EQUATIONS.md`).
 - **Share card**: a small image (metrics + pillars + equation count) the
   user can save — the natural social artifact for this project.
 

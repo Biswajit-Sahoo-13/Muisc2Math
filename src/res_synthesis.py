@@ -7,6 +7,7 @@ support masking, and referee metrics, used across both the coordinate lifter
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -24,10 +25,13 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
         return 0.0
     a_sl = np.asarray(a[:n], dtype=np.float64)
     b_sl = np.asarray(b[:n], dtype=np.float64)
-    sa, sb = float(np.std(a_sl)), float(np.std(b_sl))
-    if sa <= 1e-12 or sb <= 1e-12:
+    da = a_sl - a_sl.mean()
+    db = b_sl - b_sl.mean()
+    na = float(np.dot(da, da))
+    nb = float(np.dot(db, db))
+    if na <= 1e-24 * n or nb <= 1e-24 * n:
         return 0.0
-    return float(np.corrcoef(a_sl, b_sl)[0, 1])
+    return float(np.clip(np.dot(da, db) / np.sqrt(na * nb), -1.0, 1.0))
 
 
 def _glide_traj(
@@ -61,7 +65,13 @@ _NOISE_GATE_S_HIGH = 0.30
 _NOISE_GATE_HZ = 2000.0
 
 
+def _faithful_noise_enabled() -> bool:
+    return os.environ.get("M2M_FAITHFUL_NOISE", "0") == "1"
+
+
 def _noise_gate_for(center_hz: float) -> float:
+    if _faithful_noise_enabled():
+        return 0.02
     return (_NOISE_GATE_S_HIGH if center_hz >= _NOISE_GATE_HZ
             else _NOISE_GATE_S)
 _MIN_DECAY_BASE = 2.5
@@ -91,7 +101,16 @@ def minimum_decay_for(freq: float) -> float:
     A zero-decay partial above ~1 kHz holds a pure sine for its whole window,
     which is audibly a whistle rather than a musical tone. Requiring decay to
     grow with frequency models the real air/surface losses instead.
+
+    ``M2M_RESEARCH_MODE=1`` scopes a bypass for the offline Research recipe:
+    a genuine sustained 12.5 kHz partial in a 44.1 kHz test signal is data,
+    not a birdie, and the slope floor would damp it to nothing in ~0.1 s.
+    The shipped/scoreboard behaviour is unchanged with the flag unset.
     """
+    import os
+
+    if os.environ.get("M2M_RESEARCH_MODE", "") not in ("", "0", "false"):
+        return 0.0
     if freq <= _WHISTLE_FREQ_HZ:
         return 0.0
     return _MIN_DECAY_BASE + _MIN_DECAY_SLOPE * (freq - _WHISTLE_FREQ_HZ)
@@ -301,24 +320,38 @@ def fit_noise_floor_partial(
     x = np.asarray(residual, dtype=np.float64).ravel()
     if x.size < 512:
         return None
+    faithful = _faithful_noise_enabled()
+    eff_f_lo = min(float(f_lo), 150.0) if faithful else float(f_lo)
+    eff_n_bands = max(int(n_bands), 16) if faithful else int(n_bands)
+
     n = x.size
     w = np.hanning(n)
     mag = np.abs(np.fft.rfft(x * w))
+    X_raw = np.fft.rfft(x) if faithful else None
     freqs = np.fft.rfftfreq(n, 1.0 / sr)
     if freqs.size < 8:
         return None
 
-    edges = np.geomspace(max(f_lo, 20.0), sr * 0.5, n_bands + 1)
+    edges = np.geomspace(max(eff_f_lo, 20.0), sr * 0.5, eff_n_bands + 1)
     centers: List[float] = []
     mags: List[float] = []
-    for i in range(n_bands):
+    weights_f: List[float] = []
+    for i in range(eff_n_bands):
         lo, hi = float(edges[i]), float(edges[i + 1])
         sel = (freqs >= lo) & (freqs < hi)
         if not np.any(sel):
             continue
-        centers.append(float(np.sqrt(lo * hi)))
-        # median, not mean: robust to the tonal peaks still in the residual
-        mags.append(float(np.median(mag[sel])))
+        cf = float(np.sqrt(lo * hi))
+        centers.append(cf)
+        if faithful and X_raw is not None:
+            # Parseval band-RMS magnitude weighted conservatively below 1.5 kHz
+            # so tonal bass/mids keep waveform corr while HF texture fills MR-STFT.
+            w_b = 0.28 if cf < 1500.0 else 0.95
+            weights_f.append(w_b)
+            mags.append(w_b * float(np.sqrt(np.mean(np.abs(X_raw[sel]) ** 2))))
+        else:
+            # median, not mean: robust to the tonal peaks still in the residual
+            mags.append(float(np.median(mag[sel])))
     if len(centers) < 3:
         return None
 
@@ -327,10 +360,21 @@ def fit_noise_floor_partial(
     if peak <= 0.0:
         return None
     m = m / peak
-    # keep only the floor, so we add noise rather than re-rendering the residual
-    m = np.maximum(m, float(np.percentile(m, 25)))
+    if not faithful:
+        # keep only the floor, so we add noise rather than re-rendering the residual
+        m = np.maximum(m, float(np.percentile(m, 25)))
 
     rms = float(np.sqrt(np.mean(x ** 2)))
+    if faithful and X_raw is not None:
+        # Weighted residual energy above eff_f_lo matching per-band target weights
+        weighted_e = 0.0
+        for i in range(len(centers)):
+            lo, hi = float(edges[i]), float(edges[i + 1])
+            sel = (freqs >= lo) & (freqs < hi)
+            if np.any(sel):
+                xb_rms_sq = float(np.mean(np.fft.irfft(X_raw * sel, n=n) ** 2))
+                weighted_e += (weights_f[i] ** 2) * xb_rms_sq
+        rms = float(np.sqrt(weighted_e))
     if rms <= 1e-6:
         return None
     partial = {
@@ -353,9 +397,13 @@ def fit_noise_floor_partial(
     # stationary floor stays byte-identical to the shipped behaviour.
     dur = float(end_time) - float(start_time)
     if dur > 0.0 and x.size >= 2048:
-        # ~50 ms envelope resolution where the section allows it: 16 fixed
-        # segments cannot time a hi-hat pattern (150 ms per step).
-        n_seg = max(16, min(48, int(dur / 0.05)))
+        # ~50 ms envelope resolution (25 ms in faithful mode) so transient gaps
+        # track real hi-hats/breaths without steady hiss.
+        n_seg = (
+            max(24, min(140, int(dur / 0.025)))
+            if faithful
+            else max(16, min(48, int(dur / 0.05)))
+        )
         seg = x.size // n_seg
         if seg >= 256:
             t_centers = [
@@ -389,15 +437,17 @@ def fit_noise_floor_partial(
                 # only when some band is genuinely uneven (a flat floor
                 # stays byte-identical to the shipped behaviour).
                 if len(centers) >= 3 and x.size >= 4 * seg:
-                    edges = np.geomspace(max(f_lo, 20.0), sr * 0.5,
+                    edges = np.geomspace(max(eff_f_lo, 20.0), sr * 0.5,
                                          len(centers) + 1)
-                    X = np.fft.rfft(x)
+                    X = X_raw if faithful and X_raw is not None else np.fft.rfft(x)
                     rows = []
-                    uneven = False
+                    uneven = faithful
+                    env_rms = []
                     for i in range(len(centers)):
                         mask = (freqs >= edges[i]) & (freqs < edges[i + 1])
                         if not mask.any():
                             rows.append(np.ones(n_seg))
+                            env_rms.append(1.0)
                             continue
                         xb = np.fft.irfft(X * mask, n=x.size)
                         rb = np.sqrt(np.mean(
@@ -421,7 +471,15 @@ def fit_noise_floor_partial(
                         if bhi > 1e-9 and blo / bhi < 0.4:
                             uneven = True
                         rows.append(shape_b)
+                        env_rms.append(max(float(np.sqrt(np.mean(shape_b ** 2))), 0.15))
                     if uneven:
+                        if faithful:
+                            # Pre-compensate envelope RMS attenuation per band so
+                            # rendered band proportions match the target Parseval weights.
+                            m_comp = np.array([m[i] / env_rms[i] for i in range(len(centers))], dtype=np.float64)
+                            pk_c = float(np.max(m_comp)) if m_comp.size else 1.0
+                            if pk_c > 0.0:
+                                partial["band_mags"] = [round(float(v), 6) for v in (m_comp / pk_c)]
                         partial["band_edges"] = [
                             round(float(v), 2) for v in edges
                         ]
@@ -537,19 +595,20 @@ def _render_partial(
                 if (tt.size >= 2 and aa.ndim == 2
                         and aa.shape[0] == be.size - 1
                         and aa.shape[1] == tt.size):
+                    masks = (freq_bins[None, :] >= be[:-1, None]) & (freq_bins[None, :] < be[1:, None])
+                    valid = masks.any(axis=1)
                     sig = np.zeros(n)
-                    for i in range(aa.shape[0]):
-                        mask = (freq_bins >= be[i]) & (freq_bins < be[i + 1])
-                        if not mask.any():
-                            continue
-                        sig_b = np.fft.irfft(shaped * mask, n=n)
-                        env_b = np.interp(
-                            t_full, tt, aa[i], left=aa[i][0], right=aa[i][-1]
-                        )
-                        center = float(np.sqrt(be[i] * be[i + 1]))
-                        gate = _noise_gate_for(center)
-                        env_b = np.where(env_b < gate, 0.0, env_b)
-                        sig += sig_b * np.maximum(env_b, 0.0)
+                    if valid.any():
+                        idx_v = np.flatnonzero(valid)
+                        sigs_b = np.fft.irfft(shaped[None, :] * masks[idx_v], n=n, axis=-1)
+                        centers = np.sqrt(be[:-1][idx_v] * be[1:][idx_v])
+                        for row_i, bi in enumerate(idx_v):
+                            env_b = np.interp(
+                                t_full, tt, aa[bi], left=aa[bi][0], right=aa[bi][-1]
+                            )
+                            gate = _noise_gate_for(float(centers[row_i]))
+                            env_b = np.where(env_b < gate, 0.0, env_b)
+                            sig += sigs_b[row_i] * np.maximum(env_b, 0.0)
                     used_bands = True
             if not used_bands:
                 sig = np.fft.irfft(shaped, n=n)
@@ -657,10 +716,17 @@ def _render_partial(
     return sig
 
 
-def _score(y: np.ndarray, recon: np.ndarray, sr: int) -> Dict[str, float]:
+def _score(
+    y: np.ndarray,
+    recon: np.ndarray,
+    sr: int,
+    include_perceptual: bool = False,
+) -> Dict[str, float]:
     """Score reconstruction against target with all referee metrics."""
-    m = compute_error_metrics(y, recon, sr=sr, extras=True)
-    return {
+    m = compute_error_metrics(
+        y, recon, sr=sr, extras=True, include_perceptual=include_perceptual,
+    )
+    out = {
         "correlation": round(_corr(y, recon), 6),
         "snr_db": round(float(m["snr_db"]), 3),
         "log_spectral_distance_db": round(float(m["log_spectral_distance_db"]), 3),
@@ -669,6 +735,9 @@ def _score(y: np.ndarray, recon: np.ndarray, sr: int) -> Dict[str, float]:
         "mrstft_db": round(float(m["mrstft_db"]), 3),
         "band_corr": {k: round(float(v), 4) for k, v in m["band_corr"].items()},
     }
+    if include_perceptual and "perceptual_mrstft_db" in m:
+        out["perceptual_mrstft_db"] = round(float(m["perceptual_mrstft_db"]), 3)
+    return out
 
 
 def apply_energy_parity(

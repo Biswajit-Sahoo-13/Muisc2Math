@@ -12,34 +12,58 @@ const DEFAULT_URL = "http://127.0.0.1:8765";
 const TARGET_RATE = 22050;
 const MAX_UPLOAD_S = 60;
 
-const PRESETS = {
-  fast: { iterations: 2, noise: 0, lane: 0, parity: "ls", polish: 0, mrstft: 0 },
-  standard: { iterations: 6, noise: 1, lane: 1, parity: "rms", polish: 0, mrstft: 0 },
-  full: { iterations: 8, noise: 1, lane: 1, parity: "rms", polish: 1, mrstft: 1 },
-};
+// Offline fallback until /api/presets answers (the server's registry is
+// the real source). KEYS AND LABELS must match src/res_presets.py - the
+// pytest harness (tests/test_extension_static.py) enforces the sync.
+const FALLBACK_PRESETS = [
+  ["fast", "Fast (2 iterations)"],
+  ["standard", "Standard (6, noise + lane + loudness parity)"],
+  ["full", "Full (8, + polish + MR-STFT lane + TRF)"],
+];
 
 const $ = (id) => document.getElementById(id);
 const state = {
   busy: false, recorder: null, countdown: null, abort: null, result: null,
-  discard: false, cancelled: false, stopTimer: null,
+  discard: false, cancelled: false, stopTimer: null, savedPreset: null,
 };
 
 /* ---------- settings ---------- */
 
+function renderPresetOptions(entries, preferred) {
+  const select = $("preset");
+  select.innerHTML = "";
+  for (const [key, label] of entries) {
+    const opt = document.createElement("option");
+    opt.value = key;
+    opt.textContent = label;
+    select.append(opt);
+  }
+  select.value = entries.some(([k]) => k === preferred) ? preferred : "standard";
+}
+
 async function loadSettings() {
-  const got = await chrome.storage.local.get(["serverUrl", "preset", "duration", "stemsMode"]);
+  let got = {};
+  try {
+    got = await chrome.storage.local.get(["serverUrl", "preset", "duration", "stemsMode"]);
+  } catch { /* corrupted storage must not kill the popup - use defaults */ }
   $("server-url").value = got.serverUrl || DEFAULT_URL;
-  $("preset").value = got.preset || "standard";
   $("duration").value = got.duration || 15;
   $("stems").value = got.stemsMode || "none";
+  // Stash the saved preset: the select cannot hold it yet (registry-only
+  // presets like full-stems have no option until /api/presets answers),
+  // and assigning it now would silently blank the selection.
+  state.savedPreset = got.preset || "standard";
+  renderPresetOptions(FALLBACK_PRESETS, state.savedPreset);
 }
 async function saveSettings() {
-  await chrome.storage.local.set({
-    serverUrl: $("server-url").value.trim() || DEFAULT_URL,
-    preset: $("preset").value,
-    duration: clampDuration($("duration").value),
-    stemsMode: $("stems").value,
-  });
+  try {
+    await chrome.storage.local.set({
+      serverUrl: $("server-url").value.trim() || DEFAULT_URL,
+      preset: $("preset").value || "standard",
+      duration: clampDuration($("duration").value),
+      stemsMode: $("stems").value,
+    });
+  } catch { /* storage failures must not surface as unhandled rejections */ }
 }
 const serverUrl = () => ($("server-url").value.trim() || DEFAULT_URL).replace(/\/+$/, "");
 const clampDuration = (v) => Math.max(2, Math.min(60, parseInt(v, 10) || 15));
@@ -60,11 +84,30 @@ async function checkHealth() {
     if (j && j.ok) {
       dot.className = "dot ok";
       note.textContent = "engine online";
+      await loadPresets(url);
     } else throw new Error("bad reply");
   } catch {
     dot.className = "dot bad";
     note.textContent = "offline — run: python main.py serve";
   }
+}
+
+/* The preset list comes from the engine's registry (GET /api/presets) so
+ * new engine presets appear here without extension changes. Restores the
+ * SAVED selection (state.savedPreset) - reading select.value here would
+ * lose registry-only presets that had no option yet. */
+async function loadPresets(url) {
+  let entries = FALLBACK_PRESETS;
+  try {
+    const r = await fetch(`${url}/api/presets`, { signal: AbortSignal.timeout(4000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (j && j.ok && j.presets && Object.keys(j.presets).length) {
+        entries = Object.entries(j.presets).map(([key, p]) => [key, p.label || key]);
+      }
+    }
+  } catch { /* offline: keep the fallback list */ }
+  renderPresetOptions(entries, state.savedPreset || "standard");
 }
 
 /* ---------- progress UI ---------- */
@@ -73,6 +116,9 @@ function setBusy(title) {
   state.busy = true;
   $("progress").classList.remove("hidden");
   $("results").classList.add("hidden");
+  // display:none does NOT stop an HTMLMediaElement - the last recreation
+  // would keep playing behind the progress panel with no way to stop it.
+  try { $("playback").pause(); } catch { /* not loaded yet */ }
   $("progress-title").textContent = title;
   const t0 = Date.now();
   const stemsOn = $("stems") && $("stems").value !== "none";
@@ -111,13 +157,11 @@ function clearBusy() {
 /* ---------- engine round trip ---------- */
 
 function buildQuery(name, presetKey, duration) {
-  const p = PRESETS[presetKey] || PRESETS.standard;
   const q = new URLSearchParams({
-    name, duration: String(duration), iterations: String(p.iterations),
-    noise: String(p.noise), lane: String(p.lane), parity: p.parity,
-    polish: String(p.polish), mrstft: String(p.mrstft),
-    joint: presetKey === "full" ? "1" : "0",
-    stems: $("stems").value || "none",
+    name,
+    duration: String(duration),
+    preset: presetKey,
+    stems: $("stems").value || "none", // explicit toggle beats the preset
     audio: "1",
   });
   return q.toString();
@@ -132,9 +176,16 @@ async function runEngine(wavBuffer, name) {
     // Intentionally no Content-Type header: a simple CORS request, and the
     // server sniffs the WAV magic anyway.
     const r = await fetch(url, { method: "POST", body: wavBuffer, signal: state.abort.signal });
-    const j = await r.json();
+    let j = null;
+    try {
+      j = await r.json();
+    } catch {
+      // Non-JSON reply (an HTML error page, a proxy): report the status,
+      // not a parser stack trace.
+      throw new Error(`HTTP ${r.status} (non-JSON reply)`);
+    }
     if (r.status === 409) throw new Error("engine busy — another job is running, retry in a moment");
-    if (!j || !j.ok) throw new Error((j && j.error) || `HTTP ${r.status}`);
+    if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || `HTTP ${r.status}`);
     showResults(j, name);
   } catch (err) {
     if (err.name === "AbortError") { clearBusy(); return; }
@@ -176,7 +227,7 @@ function showResults(j, name) {
   const kb = (j.equation_bytes / 1024).toFixed(1);
   const srcKb = Math.round(j.duration * TARGET_RATE * 2 / 1024);
   $("r-note").textContent =
-    `${j.equation_count} equations · ${kb} KB vs ${srcKb} KB source (${(100 * j.equation_bytes / (j.duration * TARGET_RATE * 2)).toFixed(1)}%) · ${j.elapsed_s}s engine time`;
+    `${j.equation_count} equations · ${kb} KB as a playable file vs ${srcKb} KB of raw mono audio (${(100 * j.equation_bytes / (j.duration * TARGET_RATE * 2)).toFixed(1)}%) · ${j.elapsed_s}s engine time`;
   if (j.best_wav_b64) {
     $("playback").src = "data:audio/wav;base64," + j.best_wav_b64;
   }
@@ -309,10 +360,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("record-btn").onclick = startRecording;
   $("cancel-btn").addEventListener("click", () => {
     if (state.stopTimer) { clearTimeout(state.stopTimer); state.stopTimer = null; }
-    if (state.recorder && state.recorder.state !== "inactive") {
-      // Cancel during recording discards the capture (see rec.onstop).
+    if (state.recorder) {
+      // Discard whenever a recorder EXISTS, not only while it is active:
+      // stop() flips the state synchronously but fires onstop
+      // asynchronously, and a cancel landing in that gap must still
+      // discard the capture - otherwise the cancelled job runs anyway.
       state.discard = true;
-      state.recorder.stop();
+      if (state.recorder.state !== "inactive") {
+        state.recorder.stop();
+      }
     }
     // Cancel during a decode window: nothing is abortable there, so latch
     // it - handleFile/handleBlob check the latch after the decode resolves.

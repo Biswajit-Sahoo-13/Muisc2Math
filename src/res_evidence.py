@@ -29,7 +29,7 @@ import numpy as np
 import scipy.signal
 import librosa
 
-from src.analysis import load_audio
+from src.analysis import cqifft_correct, load_audio
 from src.beat_detection import detect_beats
 from src.sinusoidal_model import sinusoidal_reconstruction
 from src.residual import (
@@ -225,11 +225,39 @@ def _loudest_window(y: np.ndarray, win: int) -> np.ndarray:
     return y[start:start + win]
 
 
+def _subbin_peak(
+    mag: np.ndarray,
+    idx: int,
+    sr: int,
+    n_fft_padded: int,
+    f_zp_eff: float,
+    apply_cqifft: bool,
+) -> tuple[float, float]:
+    """Log-magnitude parabolic peak interpolation with optional CQIFFT bias correction."""
+    eps = 1e-12
+    alpha = float(np.log(max(float(mag[idx - 1]), eps)))
+    beta = float(np.log(max(float(mag[idx]), eps)))
+    gamma = float(np.log(max(float(mag[idx + 1]), eps)))
+    denom = alpha - 2.0 * beta + gamma
+    p_hat = float(np.clip(0.5 * (alpha - gamma) / denom, -0.5, 0.5)) if abs(denom) > 1e-12 else 0.0
+    raw_peak = float(np.exp(beta - 0.25 * (alpha - gamma) * p_hat))
+    if apply_cqifft:
+        p, raw_peak = cqifft_correct(
+            p_hat, raw_peak, window_name="hann", zero_pad_factor=f_zp_eff
+        )
+    else:
+        p = p_hat
+    p_freq = float((idx + p) * sr / float(n_fft_padded))
+    return p_freq, raw_peak
+
+
 def multi_resolution_peaks(
     y: np.ndarray,
     sr: int,
     top_k: int = 24,
     high_quota: Optional[int] = None,
+    f_zp: int = 2,
+    apply_cqifft: bool = True,
 ) -> List[Dict[str, Any]]:
     """Multi-resolution spectral peak estimation.
 
@@ -251,53 +279,48 @@ def multi_resolution_peaks(
     if high_quota is None:
         high_quota = max(1, int(round(top_k / 3.0)))
 
+    zp = max(1, int(f_zp))
     peaks: List[Dict[str, Any]] = []
 
     # 1. Low Band (< 250 Hz) with large window (N=4096)
-    w_low = np.hanning(min(n, 4096))
-    seg_low = _loudest_window(y, len(w_low)) * w_low
-    fft_low = np.abs(np.fft.rfft(seg_low, n=4096))
-    freqs_low = np.fft.rfftfreq(4096, 1.0 / sr)
+    win_low = min(n, 4096)
+    n_fft_low = 4096 * zp
+    w_low = scipy.signal.get_window("hann", win_low, fftbins=True)
+    seg_low = _loudest_window(y, win_low) * w_low
+    fft_low = np.abs(np.fft.rfft(seg_low, n=n_fft_low))
+    freqs_low = np.fft.rfftfreq(n_fft_low, 1.0 / sr)
     mask_low = (freqs_low >= 20.0) & (freqs_low <= 250.0)
+    f_zp_low = n_fft_low / float(win_low)
 
-    sub_mag = fft_low.copy()
-    sub_mag[~mask_low] = 0.0
-    for idx in range(1, len(sub_mag) - 1):
-        if mask_low[idx] and sub_mag[idx] > sub_mag[idx - 1] and sub_mag[idx] > sub_mag[idx + 1]:
-            alpha = float(sub_mag[idx - 1])
-            beta = float(sub_mag[idx])
-            gamma = float(sub_mag[idx + 1])
-            denom = alpha - 2 * beta + gamma
-            delta = 0.5 * (alpha - gamma) / denom if abs(denom) > 1e-12 else 0.0
-            p_freq = float(freqs_low[idx] + delta * (freqs_low[1] - freqs_low[0]))
-            p_mag = float(beta - 0.25 * (alpha - gamma) * delta)
+    for idx in range(1, len(fft_low) - 1):
+        if mask_low[idx] and fft_low[idx] > fft_low[idx - 1] and fft_low[idx] > fft_low[idx + 1]:
+            p_freq, p_mag = _subbin_peak(
+                fft_low, idx, sr, n_fft_low, f_zp_low, apply_cqifft
+            )
             peaks.append({
-                "frequency": round(p_freq, 2),
+                "frequency": round(p_freq, 4),
                 "magnitude": round(p_mag, 4),
                 "band": "low",
                 "resolution_hz": round(float(sr) / 4096.0, 2),
             })
 
     # 2. Mid Band (250 Hz - 2000 Hz) with N=2048
-    w_mid = np.hanning(min(n, 2048))
-    seg_mid = _loudest_window(y, len(w_mid)) * w_mid
-    fft_mid = np.abs(np.fft.rfft(seg_mid, n=2048))
-    freqs_mid = np.fft.rfftfreq(2048, 1.0 / sr)
+    win_mid = min(n, 2048)
+    n_fft_mid = 2048 * zp
+    w_mid = scipy.signal.get_window("hann", win_mid, fftbins=True)
+    seg_mid = _loudest_window(y, win_mid) * w_mid
+    fft_mid = np.abs(np.fft.rfft(seg_mid, n=n_fft_mid))
+    freqs_mid = np.fft.rfftfreq(n_fft_mid, 1.0 / sr)
     mask_mid = (freqs_mid > 250.0) & (freqs_mid <= 2000.0)
+    f_zp_mid = n_fft_mid / float(win_mid)
 
-    mid_mag = fft_mid.copy()
-    mid_mag[~mask_mid] = 0.0
-    for idx in range(1, len(mid_mag) - 1):
-        if mask_mid[idx] and mid_mag[idx] > mid_mag[idx - 1] and mid_mag[idx] > mid_mag[idx + 1]:
-            alpha = float(mid_mag[idx - 1])
-            beta = float(mid_mag[idx])
-            gamma = float(mid_mag[idx + 1])
-            denom = alpha - 2 * beta + gamma
-            delta = 0.5 * (alpha - gamma) / denom if abs(denom) > 1e-12 else 0.0
-            p_freq = float(freqs_mid[idx] + delta * (freqs_mid[1] - freqs_mid[0]))
-            p_mag = float(beta - 0.25 * (alpha - gamma) * delta)
+    for idx in range(1, len(fft_mid) - 1):
+        if mask_mid[idx] and fft_mid[idx] > fft_mid[idx - 1] and fft_mid[idx] > fft_mid[idx + 1]:
+            p_freq, p_mag = _subbin_peak(
+                fft_mid, idx, sr, n_fft_mid, f_zp_mid, apply_cqifft
+            )
             peaks.append({
-                "frequency": round(p_freq, 2),
+                "frequency": round(p_freq, 4),
                 "magnitude": round(p_mag, 4),
                 "band": "mid",
                 "resolution_hz": round(float(sr) / 2048.0, 2),
@@ -306,23 +329,25 @@ def multi_resolution_peaks(
     # 3. High Band (> 2000 Hz) with short windows (N=512) across hops to capture transients
     n_high = 512
     hop_high = 256
-    w_high = np.hanning(n_high)
+    win_high = min(n, n_high)
+    n_fft_high = n_high * zp
+    w_high = scipy.signal.get_window("hann", win_high, fftbins=True)
+    f_zp_high = n_fft_high / float(win_high)
+    freqs_h = np.fft.rfftfreq(n_fft_high, 1.0 / sr)
+    mask_h = freqs_h > 2000.0
     high_peaks_set: List[Dict[str, Any]] = []
     for start in range(0, max(1, n - n_high + 1), hop_high):
-        chunk = y[start:start + n_high]
-        if len(chunk) < n_high:
-            chunk = np.pad(chunk, (0, n_high - len(chunk)))
-        fft_h = np.abs(np.fft.rfft(chunk * w_high))
-        freqs_h = np.fft.rfftfreq(n_high, 1.0 / sr)
-        mask_h = freqs_h > 2000.0
-        h_mag = fft_h.copy()
-        h_mag[~mask_h] = 0.0
-        for idx in range(1, len(h_mag) - 1):
-            if mask_h[idx] and h_mag[idx] > h_mag[idx - 1] and h_mag[idx] > h_mag[idx + 1]:
-                p_freq = float(freqs_h[idx])
-                p_mag = float(h_mag[idx])
+        chunk = y[start:start + win_high]
+        if len(chunk) < win_high:
+            chunk = np.pad(chunk, (0, win_high - len(chunk)))
+        fft_h = np.abs(np.fft.rfft(chunk * w_high, n=n_fft_high))
+        for idx in range(1, len(fft_h) - 1):
+            if mask_h[idx] and fft_h[idx] > fft_h[idx - 1] and fft_h[idx] > fft_h[idx + 1]:
+                p_freq, p_mag = _subbin_peak(
+                    fft_h, idx, sr, n_fft_high, f_zp_high, apply_cqifft
+                )
                 high_peaks_set.append({
-                    "frequency": round(p_freq, 2),
+                    "frequency": round(p_freq, 4),
                     "magnitude": round(p_mag, 4),
                     "band": "high",
                     "t_offset_s": round(float(start) / sr, 4),
@@ -491,10 +516,12 @@ def build_evidence(
     seed: int = 0,
     use_hpss: bool = True,
     beat_quantized: bool = True,
-      glide_tolerance_hz: float = 6.0,
-      boundaries: Optional[List[int]] = None,
-      progress: Optional[Callable[[str, float, str], None]] = None,
-  ) -> Dict[str, Any]:
+    glide_tolerance_hz: float = 6.0,
+    boundaries: Optional[List[int]] = None,
+    progress: Optional[Callable[[str, float, str], None]] = None,
+    zero_pad_factor: int = 1,
+    use_lp: bool = False,
+) -> Dict[str, Any]:
     """Analyse the song and emit the initial evidence ledger.
 
     Sections are SMS analysis windows. Each carries the fitted partial
@@ -544,6 +571,8 @@ def build_evidence(
         seed=seed,
         window_s=window_s,
         glide_tolerance_hz=glide_tolerance_hz,
+        zero_pad_factor=int(zero_pad_factor),
+        use_lp=bool(use_lp),
         progress=progress,
     )
     partials = result["fitted_parameters"]

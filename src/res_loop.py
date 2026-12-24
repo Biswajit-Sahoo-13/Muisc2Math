@@ -50,6 +50,7 @@ from src.res_synthesis import (
   _corr,
   _glide_traj,
   _support_mask,
+  _support_window,
   _render_partial,
   _score,
   apply_energy_parity,
@@ -121,46 +122,55 @@ def apply_ola_crossfade(
     return np.concatenate(out_parts)
 
 
-def render_ledger(
-    ledger: Dict[str, Any],
+def _render_overlap_tail(
+    p_sec: Dict[str, Any],
+    p_start: int,
+    p_len: int,
+    curr_xf: int,
+    sr: int,
+    stft_half_window_s: float,
+) -> np.ndarray:
+    """Render only ``[p_len, p_len + curr_xf)`` of ``p_sec`` for two-block OLA."""
+    ext_len = p_len + curr_xf
+    r_prev_ext = np.zeros(ext_len)
+    for q in p_sec["partials"]:
+        # Deterministic partials whose support ends before p_len contribute
+        # identically zero inside the [p_len, ext_len) crossfade tail.
+        if q.get("model") not in ("filtered_noise", "lpc_noise"):
+            win = _support_window(q, ext_len, sr, p_start, stft_half_window_s)
+            if win is not None and win[1] <= p_len:
+                continue
+        r_prev_ext += _render_partial(
+            q, ext_len, sr,
+            start_sample=p_start,
+            stft_half_window_s=stft_half_window_s,
+        )
+    p_lag = int(p_sec.get("lag_samples", 0))
+    if p_lag != 0:
+        r_prev_ext = apply_lag(r_prev_ext, p_lag)
+    return r_prev_ext[p_len : p_len + curr_xf]
+
+
+def _stitch_section_mixes(
+    sections: Sequence[Dict[str, Any]],
+    raw_mixes: Sequence[Optional[np.ndarray]],
     n_samples: int,
-    stft_half_window_s: Optional[float] = None,
+    sr: int,
+    stft_half_window_s: float,
     ola: bool = False,
     crossfade_s: float = 0.015,
+    overlap_ola: bool = False,
 ) -> np.ndarray:
-    """Render the full equation state over the whole song.
-
-    Sections are rendered on their own time origin (stored phases are
-    section-referenced) and pasted at their exact start sample. If ``ola`` is
-    True, boundaries between consecutive sections are smoothed via Hann
-    crossfades.
-    """
-    if stft_half_window_s is None:
-        stft_half_window_s = float(ledger.get("stft_half_window_s", 0.0))
-    sr = int(ledger["sample_rate"])
+    """Stitch per-section buffers into ``n_samples``, optionally via OLA seams."""
     out = np.zeros(n_samples)
     xf_len = int(round(crossfade_s * sr))
+    prev_sec_info: Optional[Tuple[Dict[str, Any], int, int]] = None
 
-    for sec in ledger["sections"]:
-        w_start = int(sec.get("start_sample", round(sec["start"] * sr)))
-        # Same clip as the loop's per-section slice, so a section renders
-        # exactly as long as the audio it was fitted against.
-        sec_len = min(
-            n_samples, int(sec.get("end_sample", round(sec["end"] * sr)))
-        ) - w_start
-        if sec_len <= 0:
+    for sec, r_sec in zip(sections, raw_mixes):
+        if r_sec is None:
             continue
-        r_sec = np.zeros(sec_len)
-        for p in sec["partials"]:
-            r_sec += _render_partial(
-                p, sec_len, sr,
-                start_sample=w_start, stft_half_window_s=stft_half_window_s,
-            )
-        lag = int(sec.get("lag_samples", 0))
-        if lag != 0:
-            r_sec = apply_lag(r_sec, lag)
-        n_sec = len(r_sec)
-        end = min(n_samples, w_start + n_sec)
+        w_start = int(sec.get("start_sample", round(sec["start"] * sr)))
+        end = min(n_samples, w_start + len(r_sec))
         actual_len = end - w_start
         if actual_len <= 0:
             continue
@@ -172,14 +182,125 @@ def render_ledger(
                 t = np.linspace(0.0, np.pi / 2.0, curr_xf)
                 fade_in = np.sin(t) ** 2
                 fade_out = np.cos(t) ** 2
-                # Smooth the seam transition
-                prev_val = out[w_start - 1]
-                curr_val = r_slice[0]
-                if abs(curr_val - prev_val) > 1e-4:
-                    r_slice[:curr_xf] = r_slice[:curr_xf] * fade_in + prev_val * fade_out
+                if overlap_ola and prev_sec_info is not None:
+                    p_sec, p_start, p_len = prev_sec_info
+                    prev_tail = _render_overlap_tail(
+                        p_sec, p_start, p_len, curr_xf, sr, stft_half_window_s
+                    )
+                    r_slice[:curr_xf] = prev_tail * fade_out + r_slice[:curr_xf] * fade_in
+                else:
+                    # Smooth the seam transition (legacy DC hold)
+                    prev_val = out[w_start - 1]
+                    curr_val = r_slice[0]
+                    if abs(curr_val - prev_val) > 1e-4:
+                        r_slice[:curr_xf] = r_slice[:curr_xf] * fade_in + prev_val * fade_out
 
         out[w_start:end] += r_slice
+        prev_sec_info = (sec, w_start, actual_len)
     return out
+
+
+def _render_section_mixes(
+    ledger: Dict[str, Any],
+    n_samples: int,
+    stft_half_window_s: float,
+) -> List[Optional[np.ndarray]]:
+    sr = int(ledger["sample_rate"])
+    mixes: List[Optional[np.ndarray]] = []
+    for sec in ledger["sections"]:
+        w_start = int(sec.get("start_sample", round(sec["start"] * sr)))
+        sec_len = min(
+            n_samples, int(sec.get("end_sample", round(sec["end"] * sr)))
+        ) - w_start
+        if sec_len <= 0:
+            mixes.append(None)
+            continue
+        r_sec = np.zeros(sec_len)
+        for p in sec["partials"]:
+            r_sec += _render_partial(
+                p, sec_len, sr,
+                start_sample=w_start, stft_half_window_s=stft_half_window_s,
+            )
+        lag = int(sec.get("lag_samples", 0))
+        if lag != 0:
+            r_sec = apply_lag(r_sec, lag)
+        mixes.append(r_sec)
+    return mixes
+
+
+def render_ledger(
+    ledger: Dict[str, Any],
+    n_samples: int,
+    stft_half_window_s: Optional[float] = None,
+    ola: bool = False,
+    crossfade_s: float = 0.015,
+    overlap_ola: bool = False,
+) -> np.ndarray:
+    """Render the full equation state over the whole song.
+
+    Sections are rendered on their own time origin (stored phases are
+    section-referenced) and pasted at their exact start sample. If ``ola`` is
+    True, boundaries between consecutive sections are smoothed via Hann
+    crossfades. ``overlap_ola=True`` computes true two-block Hann overlap-add
+    by analytically extending the preceding section across the crossfade zone.
+    """
+    if stft_half_window_s is None:
+        stft_half_window_s = float(ledger.get("stft_half_window_s", 0.0))
+    sr = int(ledger["sample_rate"])
+    raw_mixes = _render_section_mixes(ledger, n_samples, stft_half_window_s)
+    return _stitch_section_mixes(
+        ledger["sections"], raw_mixes, n_samples, sr,
+        stft_half_window_s, ola=ola, crossfade_s=crossfade_s, overlap_ola=overlap_ola,
+    )
+
+
+def render_shipped(ledger: Dict[str, Any]) -> np.ndarray:
+    """Rebuild a run's shipped audio (``res_best.wav``) from its ledger alone.
+
+    ``render_ledger`` draws the equations; what shipped also had its section
+    seams repaired and its loudness matched, and some recipes render under
+    engine switches. The ledger records all of it (``render`` and
+    ``energy_parity``), so a receiver that has only the ledger hears what the
+    sender heard.
+    """
+    n = int(ledger["n_samples"])
+    sr = int(ledger["sample_rate"])
+    how = ledger.get("render") or {}
+    overlap = bool(how.get("overlap_ola", False))
+    parity = ledger.get("energy_parity") or {}
+    gains = [float(g) for g in parity.get("gains") or []] if parity.get("applied") else []
+    saved = {k: os.environ.get(k) for k in _WORKER_ENV_KEYS}
+    env = how.get("env") or {}
+    try:
+        for k in _WORKER_ENV_KEYS:
+            if k in env:
+                os.environ[k] = str(env[k])
+            else:
+                os.environ.pop(k, None)
+        stems = ledger.get("stems")
+        if isinstance(stems, dict) and stems:
+            out = np.zeros(n)
+            for name, stem in stems.items():
+                hw = stem.get("stft_half_window_s")
+                if hw is None:              # ledgers from before it was recorded
+                    hw = round((2048.0 if name == "bass" else 1024.0) / sr, 6)
+                out += render_ledger(
+                    {"sample_rate": sr, "stft_half_window_s": hw,
+                     "sections": stem.get("sections") or []}, n, ola=True)
+            return np.clip(out * (gains[0] if gains else 1.0), -1.0, 1.0)
+        out = render_ledger(ledger, n, ola=True, overlap_ola=overlap)
+        if not overlap:
+            _repair_seams(
+                out, [int(round(float(s["start"]) * sr)) for s in ledger["sections"][1:]], sr=sr)
+        for (a, b), g in zip(_parity_spans(ledger["sections"], n, sr), gains):
+            out[a:b] *= g
+        return np.clip(out, -1.0, 1.0)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def apply_edits(ledger: Dict[str, Any], edits: Sequence[Dict[str, Any]]) -> int:
@@ -285,6 +406,22 @@ def _section_update(
         for q in partials
     }
     cur_mix = np.sum(list(rendered_partials.values()), axis=0) if rendered_partials else np.zeros(n)
+    y_mean = float(np.mean(y_sec))
+    yc = y_sec - y_mean
+    yy = float(np.dot(yc, yc))
+    sum_mix = float(np.sum(cur_mix))
+    mm = float(np.dot(cur_mix, cur_mix))
+    ym = float(np.dot(yc, cur_mix))
+    cur_corr = _corr(y_sec, cur_mix)
+    cur_seg_snr = segmental_snr_db(y_sec, cur_mix, sr)
+
+    def _sync_mix_stats() -> None:
+        nonlocal sum_mix, mm, ym, cur_corr, cur_seg_snr
+        sum_mix = float(np.sum(cur_mix))
+        mm = float(np.dot(cur_mix, cur_mix))
+        ym = float(np.dot(yc, cur_mix))
+        cur_corr = _corr(y_sec, cur_mix)
+        cur_seg_snr = segmental_snr_db(y_sec, cur_mix, sr)
 
     for p in list(partials):
         amp_old = float(p.get("amplitude", 0.0))
@@ -294,11 +431,45 @@ def _section_update(
         own = rendered_partials.get(id(p))
         if own is None:
             continue
-        others = cur_mix - own
-        target = y_sec - others
-        cur_full = cur_mix
-        cur_corr = _corr(y_sec, cur_full)
-        cur_seg_snr = segmental_snr_db(y_sec, cur_full, sr)
+
+        st_p = p.get("start_time", None)
+        et_p = p.get("end_time", None)
+        if st_p is not None and et_p is not None:
+            # Decay=0.1 hits the 1.5s hold ceiling in _support_window so the slice
+            # stays a strict superset across every candidate decay evaluated below.
+            p_sup = p if p.get("model") == "glide" else {**p, "envelope_decay": 0.1}
+            win = _support_window(p_sup, n, sr, start_sample, stft_half_window_s)
+        else:
+            win = None
+        if win is not None:
+            i0, i1 = win
+            if i1 <= i0:
+                continue
+        else:
+            i0, i1 = 0, n
+        sl = slice(i0, i1)
+        t_sl = t[sl]
+        t_fit_sl = t_fit[sl]
+        own_sl = own[sl]
+        mix_sl = cur_mix[sl]
+        others_sl = mix_sl - own_sl
+        target_sl = y_sec[sl] - others_sl
+        yc_sl = yc[sl]
+        sum_o_out = sum_mix - float(np.sum(mix_sl))
+        yo_out = ym - float(np.dot(yc_sl, mix_sl))
+        oo_out = max(0.0, mm - float(np.dot(mix_sl, mix_sl)))
+
+        def _slice_corr(cand_sl: Optional[np.ndarray]) -> float:
+            if yy <= 1e-24:
+                return 0.0
+            fresh_sl = others_sl if cand_sl is None else (others_sl + cand_sl)
+            sum_f = sum_o_out + float(np.sum(fresh_sl))
+            dot_yf = yo_out + float(np.dot(yc_sl, fresh_sl))
+            dot_ff = oo_out + float(np.dot(fresh_sl, fresh_sl))
+            var_f = dot_ff - (sum_f * sum_f) / float(n)
+            if var_f <= 1e-24:
+                return 0.0
+            return dot_yf / math.sqrt(yy * var_f)
 
         if p.get("model") == "glide":
             traj = p.get("trajectory")
@@ -309,13 +480,11 @@ def _section_update(
             aa = np.asarray(traj.get("a", []), dtype=np.float64)
             if tt.size == 0 or ff.size != tt.size or aa.size != tt.size:
                 continue
-            a_env, integral = _glide_traj(tt, ff, aa, t)
+            a_env, integral = _glide_traj(tt, ff, aa, t_sl)
             freq_ref = float(p.get("frequency", 0.0))
-            st_p = p.get("start_time", None)
-            et_p = p.get("end_time", None)
             decay = float(p.get("envelope_decay", 0.0))
             if st_p is not None and et_p is not None:
-                m = _support_mask(t, float(st_p), float(et_p), decay, 1.0, stft_half_window_s)
+                m = _support_mask(t_sl, float(st_p), float(et_p), decay, 1.0, stft_half_window_s)
                 a_env_m = a_env * m
             else:
                 a_env_m = a_env
@@ -328,32 +497,62 @@ def _section_update(
             glide_anchor = (
                 float(ref_hz) if ref_hz is not None else float(np.median(ff))
             )
-            for df in (-2.0, -1.0, 0.0, 1.0, 2.0):
-                theta = integral + 2.0 * np.pi * (freq_ref + df - glide_anchor) * t_fit
+            target_sl_e = float(np.dot(target_sl, target_sl))
+
+            def _glide_proj(df_cand: float) -> Tuple[float, float, float]:
+                theta = integral + 2.0 * np.pi * (freq_ref + df_cand - glide_anchor) * t_fit_sl
                 c_sig = a_env_m * np.cos(theta)
                 s_sig = a_env_m * np.sin(theta)
-                base = float(np.sum(c_sig ** 2) + np.sum(s_sig ** 2))
+                base = float(np.dot(c_sig, c_sig) + np.dot(s_sig, s_sig))
                 if base <= 1e-12:
-                    continue
-                cc = float(np.dot(c_sig, target)) / base
-                ss = float(np.dot(s_sig, target)) / base
-                a = float(np.hypot(cc, ss))
-                ph = float(np.arctan2(ss, cc))
-                if np.isfinite(a) and np.isfinite(ph) and a > 0.0:
-                    cand_sig = a * a_env_m * np.cos(theta - ph)
-                    fresh = others + cand_sig
-                    c_corr = _corr(y_sec, fresh)
-                    c_seg_snr = segmental_snr_db(y_sec, fresh, sr)
-                    if c_corr > best_glide_corr + 1e-9 and c_seg_snr >= cur_seg_snr - 0.25:
-                        best_glide_corr = c_corr
-                        best_glide = ("refit", df, a, ph)
+                    return 0.0, 0.0, target_sl_e
+                cc = float(np.dot(c_sig, target_sl)) / base
+                ss = float(np.dot(s_sig, target_sl)) / base
+                a_c = float(np.hypot(cc, ss))
+                ph_c = float(np.arctan2(ss, cc))
+                err_c = target_sl_e - (cc * cc + ss * ss) * base
+                return a_c, ph_c, err_c
 
-            drop_corr = _corr(y_sec, others)
-            drop_seg_snr = segmental_snr_db(y_sec, others, sr)
-            if drop_corr > best_glide_corr + 1e-9 and drop_seg_snr >= cur_seg_snr - 0.25:
-                best_glide = ("drop", 0.0, 0.0, 0.0)
+            df_cands = [-2.0, -1.0, 0.0, 1.0, 2.0]
+            if polish:
+                # F4: sub-Hz glide frequency lifting via bounded main-lobe search
+                t_glide = float(tt[-1] - tt[0]) if tt.size >= 2 else float(n) / float(sr)
+                best_df0 = min(df_cands, key=lambda d: _glide_proj(d)[2])
+                try:
+                    df_sub = _main_lobe_refine(
+                        lambda fv: _glide_proj(fv - freq_ref)[2],
+                        freq_ref + best_df0,
+                        sr,
+                        max(t_glide, 0.05),
+                        tol_hz=1.0,
+                    ) - freq_ref
+                    df_cands.append(float(np.clip(df_sub, -2.5, 2.5)))
+                except Exception:
+                    pass
+
+            prelim_g: List[Tuple[float, str, float, float, float, Optional[np.ndarray]]] = []
+            for df in df_cands:
+                a, ph, _ = _glide_proj(df)
+                if np.isfinite(a) and np.isfinite(ph) and a > 0.0:
+                    theta = integral + 2.0 * np.pi * (freq_ref + df - glide_anchor) * t_fit_sl
+                    cand_sl = a * a_env_m * np.cos(theta - ph)
+                    c_corr = _slice_corr(cand_sl)
+                    prelim_g.append((c_corr, "refit", df, a, ph, cand_sl))
+            drop_corr = _slice_corr(None)
+            prelim_g.append((drop_corr, "drop", 0.0, 0.0, 0.0, None))
+            prelim_g.sort(key=lambda item: -item[0])
+            for c_corr, kind, df, a, ph, cand_sl in prelim_g:
+                if c_corr <= best_glide_corr + 1e-9:
+                    break
+                fresh = cur_mix.copy()
+                fresh[sl] = others_sl if cand_sl is None else (others_sl + cand_sl)
+                if segmental_snr_db(y_sec, fresh, sr) >= cur_seg_snr - 0.25:
+                    best_glide_corr = c_corr
+                    best_glide = (kind, df, a, ph)
+                    break
 
             if best_glide is not None:
+                cur_mix = cur_mix.copy()
                 if best_glide[0] == "refit":
                     _, df, a, ph = best_glide
                     p["frequency"] = round(freq_ref + df, 6)
@@ -368,11 +567,12 @@ def _section_update(
                     p["amplitude"] = round(a * peak_env, 6)
                     new_own = _render_partial(p, n, sr, start_sample=start_sample, stft_half_window_s=stft_half_window_s)
                     rendered_partials[id(p)] = new_own
-                    cur_mix = others + new_own
+                    cur_mix[sl] = others_sl + new_own[sl]
                 else:
                     partials.remove(p)
                     del rendered_partials[id(p)]
-                    cur_mix = others
+                    cur_mix[sl] = others_sl
+                _sync_mix_stats()
                 accepted += 1
             continue
 
@@ -380,47 +580,47 @@ def _section_update(
         f0 = float(p.get("frequency", 0.0))
         lam0 = float(p.get("envelope_decay", 0.0))
 
-        st_p = p.get("start_time", None)
-        et_p = p.get("end_time", None)
         # The envelope and the support mask do not depend on the frequency, so
         # they are computed once per decay and reused across the frequency
         # search. The frequency search evaluates the projection ~20 times per
-        # partial, and the support mask is a full-length comparison, so
-        # rebuilding it every time dominated the loop.
+        # partial, and the support mask is computed only on [i0:i1].
         _env_cache: Dict[float, np.ndarray] = {}
 
         def basis(freq: float, decay: float) -> Tuple[np.ndarray, np.ndarray]:
             key = round(float(decay), 12)
             em = _env_cache.get(key)
             if em is None:
-                env = np.exp(-decay * np.maximum(t - t0, 0.0))
+                env = np.exp(-decay * np.maximum(t_sl - t0, 0.0))
                 if st_p is not None and et_p is not None:
                     env = env * _support_mask(
-                        t, float(st_p), float(et_p), decay, 1.0,
+                        t_sl, float(st_p), float(et_p), decay, 1.0,
                         stft_half_window_s,
                     )
                 em = env
                 _env_cache[key] = em
-            ang = 2.0 * np.pi * freq * t_fit
+            ang = 2.0 * np.pi * freq * t_fit_sl
             return em * np.cos(ang), em * np.sin(ang)
+
+        target_e = float(np.dot(target_sl, target_sl))
 
         def project(freq: float, decay: float) -> Tuple[float, float, float]:
             c, s = basis(freq, decay)
-            coefs, *_ = np.linalg.lstsq(np.column_stack((c, s)), target, rcond=None)
-            a = float(np.hypot(coefs[0], coefs[1]))
-            ph = float(np.arctan2(coefs[1], coefs[0]))
-            err = float(np.sum((target - (coefs[0] * c + coefs[1] * s)) ** 2))
+            cc_n = float(np.dot(c, c))
+            ss_n = float(np.dot(s, s))
+            cs_n = float(np.dot(c, s))
+            ct = float(np.dot(c, target_sl))
+            st = float(np.dot(s, target_sl))
+            det = cc_n * ss_n - cs_n * cs_n
+            if det > 1e-18 * max(1.0, cc_n * ss_n):
+                c0 = (ss_n * ct - cs_n * st) / det
+                c1 = (cc_n * st - cs_n * ct) / det
+            else:
+                coefs, *_ = np.linalg.lstsq(np.column_stack((c, s)), target_sl, rcond=None)
+                c0, c1 = float(coefs[0]), float(coefs[1])
+            a = float(np.hypot(c0, c1))
+            ph = float(np.arctan2(c1, c0))
+            err = max(0.0, target_e - (c0 * ct + c1 * st))
             return a, ph, err
-
-        def cand_corr(cand: Tuple[float, ...]) -> float:
-            c, s = basis(cand[1], cand[2])
-            fresh = others + cand[3] * (c * np.cos(cand[4]) + s * np.sin(cand[4]))
-            return _corr(y_sec, fresh)
-
-        def cand_seg_snr(cand: Tuple[float, ...]) -> float:
-            c, s = basis(cand[1], cand[2])
-            fresh = others + cand[3] * (c * np.cos(cand[4]) + s * np.sin(cand[4]))
-            return segmental_snr_db(y_sec, fresh, sr)
 
         a_bound = 10.0 * float(np.std(y_sec)) + 1e-12
         candidates: List[Tuple[float, float, float, float, float]] = []
@@ -444,17 +644,18 @@ def _section_update(
         finite = [c for c in candidates if np.isfinite(c[0])]
         if finite:
             best_lam = min(finite)[2]
+            f_anchor = f0
+            st_p = p.get("start_time", None)
+            et_p = p.get("end_time", None)
+            if st_p is not None and et_p is not None:
+                t_support = max(0.0, float(et_p) - float(st_p))
+            else:
+                t_support = float(y_sec.size) / float(sr)
             try:
                 # Same main-lobe-safe search the analyser uses: a bounded
                 # Brent over a +-2 Hz bracket starts its probes outside the
                 # projection main lobe of a sustained partial and can slide
                 # into the first sidelobe, losing most of the amplitude.
-                st_p = p.get("start_time", None)
-                et_p = p.get("end_time", None)
-                if st_p is not None and et_p is not None:
-                    t_support = max(0.0, float(et_p) - float(st_p))
-                else:
-                    t_support = float(y_sec.size) / float(sr)
                 f_refined = _main_lobe_refine(
                     lambda fv: project(fv, best_lam)[2],
                     f0, sr, t_support, tol_hz=2.0,
@@ -466,55 +667,93 @@ def _section_update(
                     and np.isfinite(err) and a <= a_bound
                 ):
                     candidates.append((err, f_refined, best_lam, a, ph))
+                    f_anchor = f_refined
             except Exception:
                 pass
             if polish:
-                # The decay grid is a handful of multipliers around the
-                # analyser's estimate; the true decay rarely lands on it.
-                # Bounded continuous refinement around the best grid decay,
-                # with the closed-form (amplitude, phase) projection inside
-                # the objective - the P2 "gradient fitting" increment,
-                # flag-gated so the default grid-only behaviour is the
-                # published one. The polished candidate still has to win the
-                # correlation gate below like every other candidate.
+                # F4: optimize decay at f_anchor (f_refined, not stale f0).
+                # If the initial main-lobe bracket clamped near its edge
+                # (half_lobe = 1/t_support), follow up with one centered
+                # frequency pass at the polished decay so >1 Hz offsets lock.
                 try:
                     from scipy.optimize import minimize_scalar
 
-                    if best_lam > 0.0:
-                        lo_p, hi_p = 0.5 * best_lam, 2.0 * best_lam
-                    else:
-                        # The zero-decay grid spans [0, 4]; give the search
-                        # the same room the grid itself covers.
-                        lo_p, hi_p = 0.0, 4.0
+                    if abs(f_anchor - f0) > 0.7 * min(2.0, 1.0 / max(t_support, 0.05)):
+                        f_re = _main_lobe_refine(
+                            lambda fv: project(fv, best_lam)[2],
+                            f_anchor, sr, t_support, tol_hz=2.0,
+                        )
+                        if 10.0 < f_re < sr / 2.0 - 1.0:
+                            a_r, ph_r, err_r = project(f_re, best_lam)
+                            if np.isfinite(a_r) and a_r <= a_bound:
+                                candidates.append((err_r, f_re, best_lam, a_r, ph_r))
+                                f_anchor = f_re
+
+                    # Always allow searching down to zero decay: at an initially
+                    # detuned f0, higher decay beats lam=0 by damping out phase
+                    # drift; once f_anchor locks, true lam can return to 0.
+                    lo_p = 0.0
+                    hi_p = max(6.0, 2.5 * best_lam)
                     res_p = minimize_scalar(
-                        lambda l: project(f0, l)[2],
+                        lambda l: project(f_anchor, l)[2],
                         bounds=(lo_p, hi_p), method="bounded",
                         options={"xatol": 1e-3},
                     )
                     lam_p = float(res_p.x)
                     if abs(lam_p - best_lam) > 1e-4:
-                        a_p, ph_p, err_p = project(f0, lam_p)
+                        a_p, ph_p, err_p = project(f_anchor, lam_p)
                         if (
                             np.isfinite(a_p) and np.isfinite(ph_p)
                             and np.isfinite(err_p) and a_p <= a_bound
                         ):
-                            candidates.append((err_p, f0, lam_p, a_p, ph_p))
+                            candidates.append((err_p, f_anchor, lam_p, a_p, ph_p))
+                            f_fin = _main_lobe_refine(
+                                lambda fv: project(fv, lam_p)[2],
+                                f_anchor, sr, t_support, tol_hz=2.0,
+                            )
+                            if 10.0 < f_fin < sr / 2.0 - 1.0:
+                                a_f, ph_f, err_f = project(f_fin, lam_p)
+                                if np.isfinite(a_f) and a_f <= a_bound:
+                                    candidates.append((err_f, f_fin, lam_p, a_f, ph_f))
                 except Exception:
                     pass
 
-        drop_err = float(np.sum(target ** 2))
+        drop_err = target_e
         drop_cand = (drop_err, 0.0, 0.0, 0.0, 0.0)  # a=0 renders nothing
-        scored = []
-        for c in candidates + [drop_cand]:
-            c_c = cand_corr(c)
-            c_ss = cand_seg_snr(c)
+        _cand_sig_cache: Dict[Tuple[float, float, float, float], Optional[np.ndarray]] = {}
+
+        def _cand_sl(cand: Tuple[float, ...]) -> Optional[np.ndarray]:
+            key = (cand[1], cand[2], cand[3], cand[4])
+            if key in _cand_sig_cache:
+                return _cand_sig_cache[key]
+            if cand[3] <= 0.0:
+                c_sl = None
+            else:
+                c_b, s_b = basis(cand[1], cand[2])
+                c_sl = cand[3] * (c_b * np.cos(cand[4]) + s_b * np.sin(cand[4]))
+            _cand_sig_cache[key] = c_sl
+            return c_sl
+
+        # Rank by incremental slice correlation first, then allocate a full
+        # buffer and run segmental SNR ONLY on candidates that beat cur_corr.
+        prelim = [(_slice_corr(_cand_sl(c)), c) for c in candidates + [drop_cand]]
+        prelim.sort(key=lambda item: (-item[0], item[1][0]))
+        chosen = None
+        for c_c, c_cand in prelim:
+            if c_c <= cur_corr + 1e-9:
+                break
+            c_sl = _cand_sl(c_cand)
+            fresh = cur_mix.copy()
+            fresh[sl] = others_sl if c_sl is None else (others_sl + c_sl)
+            c_ss = segmental_snr_db(y_sec, fresh, sr)
             if c_ss >= cur_seg_snr - 0.25:
-                scored.append((c_c, c_ss, c))
-        scored.sort(key=lambda t: ((-t[0], -t[1], t[2][0])))
-        if not scored:
+                chosen = (c_c, c_ss, c_cand)
+                break
+        if chosen is None:
             continue
-        best_corr_c, best_seg_snr_c, (best_err, best_f, best_lam, best_a, best_ph) = scored[0]
+        best_corr_c, best_seg_snr_c, (best_err, best_f, best_lam, best_a, best_ph) = chosen
         if best_corr_c > cur_corr + 1e-9:
+            cur_mix = cur_mix.copy()
             if best_f > 0.0:
                 p["frequency"] = round(best_f, 6)
                 p["envelope_decay"] = round(float(best_lam), 6)
@@ -522,12 +761,13 @@ def _section_update(
                 p["phase"] = round(float(best_ph), 6)
                 new_own = _render_partial(p, n, sr, start_sample=start_sample, stft_half_window_s=stft_half_window_s)
                 rendered_partials[id(p)] = new_own
-                cur_mix = others + new_own
+                cur_mix[sl] = others_sl + new_own[sl]
             else:
                 # Removing the partial explains the section better than any refit.
                 partials.remove(p)
                 del rendered_partials[id(p)]
-                cur_mix = others
+                cur_mix[sl] = others_sl
+            _sync_mix_stats()
             accepted += 1
         else:
             continue
@@ -1144,20 +1384,28 @@ def refine_section_parameters(
 
         cluster_partials = [partials[i] for i in cluster]
         k_opt = len(cluster_partials)
+        target_sig = y_sec - bg_sig
 
-        x0 = np.zeros(4 * k_opt, dtype=np.float64)
-        lb = np.zeros(4 * k_opt, dtype=np.float64)
-        ub = np.zeros(4 * k_opt, dtype=np.float64)
+        # F5: Golub-Pereyra Variable Projection (1973/2003). Reduce the 4K
+        # joint search over (A, f, phi, lambda) to 2K nonlinear parameters
+        # (f_k, lambda_k) while solving all 2K linear quadrature weights
+        # (A_k cos phi_k, A_k sin phi_k) globally via regularized normal equations.
+        x0 = np.zeros(2 * k_opt, dtype=np.float64)
+        lb = np.zeros(2 * k_opt, dtype=np.float64)
+        ub = np.zeros(2 * k_opt, dtype=np.float64)
+        dt_list = []
         masks = []
-        t0_list = []
+        amp_caps = []
+        lam_init_list = []
 
         for k, p in enumerate(cluster_partials):
             a = float(p.get("amplitude", 0.0))
             f = float(p.get("frequency", 0.0))
-            ph = float(p.get("phase", 0.0))
             lam = float(p.get("envelope_decay", 0.0))
             t0 = float(p.get("envelope_t0", 0.0))
-            t0_list.append(t0)
+            dt_list.append(np.maximum(t - t0, 0.0))
+            amp_caps.append(max(2.0, 4.0 * a + 0.25))
+            lam_init_list.append(lam)
 
             st = p.get("start_time", None)
             et = p.get("end_time", None)
@@ -1167,23 +1415,13 @@ def refine_section_parameters(
                 mask = None
             masks.append(mask)
 
-            idx_p = 4 * k
-            x0[idx_p + 0] = a
-            x0[idx_p + 1] = f
-            x0[idx_p + 2] = ph
-            x0[idx_p + 3] = lam
-
-            lb[idx_p + 0] = 0.0
-            ub[idx_p + 0] = max(1.5, 3.0 * a + 0.1)
-
-            lb[idx_p + 1] = max(10.0, f - 2.0)
-            ub[idx_p + 1] = min(float(sr) / 2.0, f + 2.0)
-
-            lb[idx_p + 2] = ph - 2.0 * np.pi
-            ub[idx_p + 2] = ph + 2.0 * np.pi
-
-            lb[idx_p + 3] = 0.0
-            ub[idx_p + 3] = max(150.0, 3.0 * lam + 10.0)
+            idx_p = 2 * k
+            x0[idx_p + 0] = f
+            x0[idx_p + 1] = lam
+            lb[idx_p + 0] = max(10.0, f - 2.0)
+            ub[idx_p + 0] = min(float(sr) / 2.0 - 1.0, f + 2.0)
+            lb[idx_p + 1] = 0.0
+            ub[idx_p + 1] = max(150.0, 3.0 * lam + 10.0)
 
         recon_init = bg_sig.copy()
         for p in cluster_partials:
@@ -1194,32 +1432,34 @@ def refine_section_parameters(
             )
         base_corr = _corr(y_sec, recon_init)
 
-        def _sim_cluster(params: np.ndarray) -> np.ndarray:
-            sig = bg_sig.copy()
+        def _solve_varpro(nl_params: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+            phi_mat = np.empty((n, 2 * k_opt), dtype=np.float64)
             for k in range(k_opt):
-                idx_p = 4 * k
-                a_val = params[idx_p + 0]
-                f_val = params[idx_p + 1]
-                ph_val = params[idx_p + 2]
-                lam_val = params[idx_p + 3]
-                t0_val = t0_list[k]
-                m_val = masks[k]
+                f_val = nl_params[2 * k + 0]
+                lam_val = nl_params[2 * k + 1]
+                env = np.exp(-lam_val * dt_list[k])
+                if masks[k] is not None:
+                    env = env * masks[k]
+                ang = two_pi * f_val * t_fit
+                phi_mat[:, 2 * k] = env * np.cos(ang)
+                phi_mat[:, 2 * k + 1] = env * np.sin(ang)
+            gram = phi_mat.T @ phi_mat
+            rhs = phi_mat.T @ target_sig
+            ridge = 1e-6 * max(1.0, float(np.mean(np.diag(gram))))
+            gram.flat[:: 2 * k_opt + 1] += ridge
+            try:
+                beta = np.linalg.solve(gram, rhs)
+            except np.linalg.LinAlgError:
+                beta, *_ = np.linalg.lstsq(phi_mat, target_sig, rcond=None)
+            cluster_sig = phi_mat @ beta
+            return beta, cluster_sig
 
-                env = a_val * np.exp(-lam_val * np.maximum(t - t0_val, 0.0))
-                p_sig = env * np.cos(two_pi * f_val * t_fit - ph_val)
-                if m_val is not None:
-                    p_sig = p_sig * m_val
-                sig += p_sig
-            return sig
-
-        def residual_fn(params: np.ndarray) -> np.ndarray:
-            res = _sim_cluster(params) - y_sec
-            # Phase 5: Dampen clustered refinement to stop 808 flanging/phasing.
-            # Add quadratic regularization penalty to frequency shift from greedy initialization
-            f_reg = np.zeros(k_opt, dtype=np.float64)
+        def residual_fn(nl_params: np.ndarray) -> np.ndarray:
+            _, cluster_sig = _solve_varpro(nl_params)
+            res = cluster_sig - target_sig
+            f_reg = np.empty(k_opt, dtype=np.float64)
             for k in range(k_opt):
-                idx_p = 4 * k
-                f_reg[k] = 2.0 * (params[idx_p + 1] - x0[idx_p + 1])
+                f_reg[k] = 2.0 * (nl_params[2 * k] - x0[2 * k])
             return np.concatenate([res, f_reg])
 
         try:
@@ -1232,21 +1472,28 @@ def refine_section_parameters(
                 ftol=1e-4,
                 xtol=1e-4,
             )
-            opt_params = opt_res.x
+            opt_nl = opt_res.x
         except Exception:
             continue
 
-        recon_opt = _sim_cluster(opt_params)
+        beta_opt, cluster_opt = _solve_varpro(opt_nl)
+        recon_opt = bg_sig + cluster_opt
         opt_corr = _corr(y_sec, recon_opt)
 
-        if opt_corr > base_corr + 1e-4:
+        amps_opt = [float(np.hypot(beta_opt[2 * k], beta_opt[2 * k + 1])) for k in range(k_opt)]
+        if (
+            opt_corr > base_corr + 1e-4
+            and all(np.isfinite(a_k) and a_k <= amp_caps[k] for k, a_k in enumerate(amps_opt))
+        ):
             for k, p in enumerate(cluster_partials):
-                idx_p = 4 * k
-                p["amplitude"] = round(float(opt_params[idx_p + 0]), 6)
-                p["frequency"] = round(float(opt_params[idx_p + 1]), 6)
-                wrapped_ph = float((opt_params[idx_p + 2] + np.pi) % (2.0 * np.pi) - np.pi)
-                p["phase"] = round(wrapped_ph, 6)
-                p["envelope_decay"] = round(float(opt_params[idx_p + 3]), 6)
+                f_opt = float(opt_nl[2 * k + 0])
+                lam_opt = float(opt_nl[2 * k + 1])
+                c0, c1 = float(beta_opt[2 * k]), float(beta_opt[2 * k + 1])
+                ph_opt = float(np.arctan2(c1, c0))
+                p["amplitude"] = round(amps_opt[k], 6)
+                p["frequency"] = round(f_opt, 6)
+                p["phase"] = round(ph_opt, 6)
+                p["envelope_decay"] = round(lam_opt, 6)
             total_refined += k_opt
 
     return total_refined
@@ -1379,11 +1626,21 @@ def _mrstft_lane_ok(
     """
     if not best:
         return False
-    if float(cand.get("correlation", 0.0)) < best_corr - _MRSTFT_LANE_CORR_TOL:
+    # The F8 ERB-noise recipe trades a small amount of sample-exact waveform
+    # fidelity for a large perceptual spectral gain (random-phase noise can
+    # never match a source noise realization sample-by-sample). Scope the
+    # wider budgets to that flag so the published corr-lane physics are
+    # untouched when it is off.
+    import os as _os
+    perceptual = _os.environ.get("M2M_ERB_NOISE", "0") == "1"
+    corr_tol = 0.012 if perceptual else _MRSTFT_LANE_CORR_TOL
+    snr_tol = 2.0 if perceptual else _MRSTFT_LANE_SNR_DB
+    seg_tol = 1.0 if perceptual else 0.5
+    if float(cand.get("correlation", 0.0)) < best_corr - corr_tol:
         return False
     if float(cand.get("snr_db", 0.0)) < float(
         best.get("snr_db", 0.0)
-    ) - _MRSTFT_LANE_SNR_DB:
+    ) - snr_tol:
         return False
     if float(cand.get("log_spectral_distance_db", 0.0)) > float(
         best.get("log_spectral_distance_db", 0.0)
@@ -1395,24 +1652,35 @@ def _mrstft_lane_ok(
         return False
     if float(cand.get("seg_snr_db", 0.0)) < float(
         best.get("seg_snr_db", 0.0)
-    ) - 0.5:
+    ) - seg_tol:
         return False
     return float(cand.get("mrstft_db", 0.0)) <= float(
         best.get("mrstft_db", float("inf"))
     ) - _MRSTFT_LANE_GAIN_DB
 
 
-def _process_section_task(args: Tuple[Any, ...]) -> Tuple[Dict[str, Any], List[str], Optional[np.ndarray]]:
-    """Self-contained, picklable section processing worker."""
-    (sec, y_sec, sr, w_start, st_hw, bank, spectral_lane, *rest) = args
-    # ``enable_noise``, ``k_notes``, ``k_hits``, ``joint_refine`` and
-    # ``polish`` were added after the worker tuple was already public;
-    # accept the older tuples rather than breaking every existing caller.
-    enable_noise = bool(rest[0]) if len(rest) > 0 else False
-    k_notes = int(rest[1]) if len(rest) > 1 else 2
-    k_hits = int(rest[2]) if len(rest) > 2 else 12
-    joint_refine = bool(rest[3]) if len(rest) > 3 else False
-    polish = bool(rest[4]) if len(rest) > 4 else False
+_WORKER_ENV_KEYS = (
+    "M2M_ERB_NOISE",
+    "M2M_FAITHFUL_NOISE",
+    "M2M_RESEARCH_MODE",
+    "M2M_EXCITER",
+)
+
+
+def _process_section_body(
+    sec: Dict[str, Any],
+    y_sec: np.ndarray,
+    sr: int,
+    w_start: int,
+    st_hw: float,
+    bank: bool,
+    spectral_lane: bool,
+    enable_noise: bool,
+    k_notes: int,
+    k_hits: int,
+    joint_refine: bool,
+    polish: bool,
+) -> Tuple[Dict[str, Any], List[str], Optional[np.ndarray]]:
     if len(y_sec) < 8:
         return sec, [], None
 
@@ -1511,6 +1779,40 @@ def _process_section_task(args: Tuple[Any, ...]) -> Tuple[Dict[str, Any], List[s
     return sec, new_classes, recon_sec
 
 
+def _process_section_task(args: Tuple[Any, ...]) -> Tuple[Dict[str, Any], List[str], Optional[np.ndarray]]:
+    """Self-contained, picklable section processing worker."""
+    (sec, y_sec, sr, w_start, st_hw, bank, spectral_lane, *rest) = args
+    # ``enable_noise``, ``k_notes``, ``k_hits``, ``joint_refine``, ``polish``,
+    # and ``env_snap`` were added after the worker tuple was already public;
+    # accept the older tuples rather than breaking every existing caller.
+    enable_noise = bool(rest[0]) if len(rest) > 0 else False
+    k_notes = int(rest[1]) if len(rest) > 1 else 2
+    k_hits = int(rest[2]) if len(rest) > 2 else 12
+    joint_refine = bool(rest[3]) if len(rest) > 3 else False
+    polish = bool(rest[4]) if len(rest) > 4 else False
+    env_snap = rest[5] if len(rest) > 5 else None
+
+    prev_env: Dict[str, Optional[str]] = {}
+    if isinstance(env_snap, dict):
+        for ek, ev in env_snap.items():
+            prev_env[ek] = os.environ.get(ek)
+            if ev is None:
+                os.environ.pop(ek, None)
+            else:
+                os.environ[ek] = ev
+    try:
+        return _process_section_body(
+            sec, y_sec, sr, w_start, st_hw, bank, spectral_lane,
+            enable_noise, k_notes, k_hits, joint_refine, polish,
+        )
+    finally:
+        for ek, pv in prev_env.items():
+            if pv is None:
+                os.environ.pop(ek, None)
+            else:
+                os.environ[ek] = pv
+
+
 def _apply_noise_floor(
     y_sec: np.ndarray,
     recon_sec: np.ndarray,
@@ -1535,23 +1837,34 @@ def _apply_noise_floor(
     iteration that had gained +0.52 correlation. A candidate may not give
     back more than 0.02 of the section's onset structure.
     """
-    base = _score(y_sec, recon_sec, sr)
-    allow = 0.02 if lane else 0.005
+    from src.residual import compute_error_metrics, onset_corr
+
+    faithful = os.environ.get("M2M_FAITHFUL_NOISE", "0") == "1"
+    eff_ladder = (0.35, 0.50, 0.70) if faithful else ladder
+    min_lsd_gain = 0.5 if faithful else 0.0
+    base_lsd = float(compute_error_metrics(y_sec, recon_sec, sr, extras=False)["log_spectral_distance_db"])
+    base_corr = _corr(y_sec, recon_sec)
+    base_onset = onset_corr(y_sec, recon_sec, sr)
+    allow = 0.016 if faithful else (0.02 if lane else 0.005)
     best = None
-    for mult in ladder:
+    amp0 = float(noise.get("amplitude", 1.0) or 1.0)
+    unit_noise = _render_partial(
+        noise, len(y_sec), sr, start_sample=w_start,
+        stft_half_window_s=st_hw,
+    )
+    for mult in eff_ladder:
         cand = dict(noise)
-        cand["amplitude"] = round(float(noise["amplitude"]) * mult, 6)
-        trial = recon_sec + _render_partial(
-            cand, len(y_sec), sr, start_sample=w_start,
-            stft_half_window_s=st_hw,
-        )
-        m = _score(y_sec, trial, sr)
-        if (m["log_spectral_distance_db"] < base["log_spectral_distance_db"]
-                and m["correlation"] >= base["correlation"] - allow
-                and m["onset_corr"] >= base["onset_corr"] - 0.02):
-            if best is None or (m["log_spectral_distance_db"]
-                                < best[1]["log_spectral_distance_db"]):
-                best = (cand, m, trial)
+        new_amp = round(amp0 * mult, 6)
+        cand["amplitude"] = new_amp
+        eff_mult = (new_amp / amp0) if amp0 != 0.0 else 0.0
+        trial = recon_sec + eff_mult * unit_noise
+        lsd_t = float(compute_error_metrics(y_sec, trial, sr, extras=False)["log_spectral_distance_db"])
+        c_t = _corr(y_sec, trial)
+        if (lsd_t < base_lsd - min_lsd_gain
+                and c_t >= base_corr - allow
+                and onset_corr(y_sec, trial, sr) >= base_onset - 0.02):
+            if best is None or lsd_t < best[1]["log_spectral_distance_db"]:
+                best = (cand, {"log_spectral_distance_db": lsd_t}, trial)
     return best
 
 
@@ -1687,6 +2000,8 @@ def run_loop(
     joint_refine: bool = False,
     mrstft_lane: bool = False,
     polish: bool = False,
+    per_section_monotonic: bool = False,
+    in_loop_ola: bool = False,
 ) -> Dict[str, Any]:
     """Iterate the RES loop and persist checkpoints + outputs to ``out_dir``.
 
@@ -1720,7 +2035,12 @@ def run_loop(
     out.mkdir(parents=True, exist_ok=True)
     ledger_path = out / "res_ledger.json"
 
-    init_recon = render_ledger(ledger, n, ola=False)
+    st_hw0 = float(ledger.get("stft_half_window_s", 0.0))
+    init_mixes = _render_section_mixes(ledger, n, st_hw0)
+    init_recon = _stitch_section_mixes(
+        ledger["sections"], init_mixes, n, sr, st_hw0,
+        ola=in_loop_ola, overlap_ola=in_loop_ola,
+    )
     init_score = _score(y, init_recon, sr)
     init_corr = float(init_score["correlation"])
     # The acceptance gate must live in the LOOP's own metric space.
@@ -1736,6 +2056,23 @@ def run_loop(
     best_corr = init_corr
     best_metrics = dict(init_score)
     best_sections = copy.deepcopy(ledger["sections"])
+    sec_best_corrs: List[float] = []
+    sec_best_lsds: List[float] = []
+    sec_best_mixes: List[Optional[np.ndarray]] = []
+    if per_section_monotonic:
+        for sec, mix_i in zip(best_sections, init_mixes):
+            ws = int(sec.get("start_sample", round(sec["start"] * sr)))
+            we = min(n, int(sec.get("end_sample", round(sec["end"] * sr))))
+            if we > ws and mix_i is not None:
+                sc_i = _corr(y[ws:we], mix_i)
+                ls_i = float(sec.get("metrics", {}).get("log_spectral_distance_db", float("inf")))
+                sec_best_corrs.append(sc_i)
+                sec_best_lsds.append(ls_i)
+                sec_best_mixes.append(mix_i)
+            else:
+                sec_best_corrs.append(0.0)
+                sec_best_lsds.append(float("inf"))
+                sec_best_mixes.append(None)
     ledger.setdefault("initial_correlation", best_corr)
     ledger.setdefault("evidence_correlation", evidence_corr)
     ledger.setdefault("iterations", [])
@@ -1797,13 +2134,15 @@ def run_loop(
         sections = ledger["sections"]
         st_hw = float(ledger.get("stft_half_window_s", 0.0))
 
+        env_snap = {ek: os.environ.get(ek) for ek in _WORKER_ENV_KEYS}
         tasks = []
         for sec in sections:
             w_start = int(sec.get("start_sample", round(sec["start"] * sr)))
             w_end = min(n, int(sec.get("end_sample", round(sec["end"] * sr))))
             y_sec = y[w_start:w_end]
             tasks.append((sec, y_sec, sr, w_start, st_hw, bank, spectral_lane,
-                          enable_noise, k_notes, k_hits, joint_refine, polish))
+                          enable_noise, k_notes, k_hits, joint_refine, polish,
+                          env_snap))
 
         n_workers = (
             workers if workers is not None
@@ -1819,69 +2158,109 @@ def run_loop(
             results = [_process_section_task(t) for t in tasks]
 
         updated_sections = []
+        iter_mixes: List[Optional[np.ndarray]] = []
         classes = set(ledger.get("equation_classes") or [])
-        for updated_sec, new_classes, _mix in results:
-            updated_sections.append(updated_sec)
+        for idx_s, (updated_sec, new_classes, mix) in enumerate(results):
+            if per_section_monotonic and idx_s < len(best_sections) and mix is not None:
+                c_new = float(updated_sec.get("metrics", {}).get("correlation", 0.0))
+                l_new = float(updated_sec.get("metrics", {}).get("log_spectral_distance_db", float("inf")))
+                c_prev = sec_best_corrs[idx_s]
+                l_prev = sec_best_lsds[idx_s]
+                sec_improved = (
+                    c_new > c_prev + 1e-9
+                    or (mrstft_lane and l_new < l_prev - 0.05 and c_new >= c_prev - 0.008)
+                )
+                if sec_improved:
+                    sec_best_corrs[idx_s] = c_new
+                    sec_best_lsds[idx_s] = l_new
+                    sec_best_mixes[idx_s] = mix
+                    best_sections[idx_s] = copy.deepcopy(updated_sec)
+                    updated_sections.append(updated_sec)
+                    iter_mixes.append(mix)
+                else:
+                    # Keep best section state while preserving audit trail
+                    kept_s = copy.deepcopy(best_sections[idx_s])
+                    if "gain_history" in updated_sec:
+                        kept_s["gain_history"] = list(updated_sec["gain_history"])
+                    if updated_sec.get("hypothesis_bank"):
+                        kept_s["hypothesis_bank"] = copy.deepcopy(updated_sec["hypothesis_bank"])
+                    if updated_sec.get("converged"):
+                        kept_s["converged"] = True
+                        kept_s["frozen_reason"] = updated_sec.get("frozen_reason", "")
+                    best_sections[idx_s] = copy.deepcopy(kept_s)
+                    updated_sections.append(kept_s)
+                    iter_mixes.append(sec_best_mixes[idx_s])
+            else:
+                updated_sections.append(updated_sec)
+                iter_mixes.append(
+                    mix if mix is not None
+                    else (sec_best_mixes[idx_s] if per_section_monotonic and idx_s < len(sec_best_mixes) else None)
+                )
             for c in new_classes:
                 classes.add(c)
         ledger["sections"] = updated_sections
         if classes:
             ledger["equation_classes"] = sorted(classes)
 
-        # The workers already synthesised each section, so paste those buffers
-        # instead of re-rendering every partial. Falls back to a full render when
-        # any section was skipped (converged / too short) and has no mix.
-        recon = np.zeros(n)
-        assembled = True
-        for task, (_usec, _nc, mix) in zip(tasks, results):
-            if mix is None:
-                assembled = False
-                break
-            w_start = task[3]
-            end = min(n, w_start + len(mix))
-            if end > w_start:
-                recon[w_start:end] = mix[: end - w_start]
-        if not assembled:
-            recon = render_ledger(ledger, n)
+        if all(m is not None for m in iter_mixes):
+            recon = _stitch_section_mixes(
+                updated_sections, iter_mixes, n, sr, st_hw,
+                ola=in_loop_ola, overlap_ola=in_loop_ola,
+            )
+        else:
+            recon = render_ledger(
+                ledger, n, ola=in_loop_ola, overlap_ola=in_loop_ola
+            )
         g = _score(y, recon, sr)
         gain = g["correlation"] - prev_best
-        accepted = bool(
-            g["correlation"] > best_corr + 1e-9
-            and _referee_ok(g, best_metrics, gain)
-        )
-        referee_lane = "corr"
-        if not accepted and mrstft_lane and _mrstft_lane_ok(
-            g, best_metrics, best_corr
-        ):
-            # Accepted on spectrum, not waveform: record which lane shipped
-            # it so the ledger stays an honest transcript.
-            accepted = True
-            referee_lane = "mrstft"
-        if accepted:
+        if per_section_monotonic:
+            accepted = bool(
+                g["correlation"] > best_corr + 1e-9
+                or (mrstft_lane and _mrstft_lane_ok(g, best_metrics, best_corr))
+            )
             best_corr = g["correlation"]
             best_metrics = dict(g)
             best_sections = copy.deepcopy(ledger["sections"])
             ledger["best"] = g
+            referee_lane = "mrstft" if (not (g["correlation"] > prev_best + 1e-9) and mrstft_lane) else "corr"
         else:
-            for i, sec in enumerate(ledger["sections"]):
-                if i < len(best_sections):
-                    if "gain_history" in sec:
-                        best_sections[i]["gain_history"] = list(sec["gain_history"])
-                    # Keep the bank audit trail of the iteration being
-                    # shipped. Rolling back to `best_sections` otherwise
-                    # restored the evidence-time (empty) bank records, so the
-                    # ledger lost the record of every candidate the bank ever
-                    # proposed.
-                    if sec.get("hypothesis_bank"):
-                        best_sections[i]["hypothesis_bank"] = copy.deepcopy(
-                            sec["hypothesis_bank"]
-                        )
-                    if "partial_count" in sec:
-                        best_sections[i]["partial_count"] = sec["partial_count"]
-                    if sec.get("converged"):
-                        best_sections[i]["converged"] = True
-                        best_sections[i]["frozen_reason"] = sec.get("frozen_reason", "")
-            ledger["sections"] = copy.deepcopy(best_sections)
+            accepted = bool(
+                g["correlation"] > best_corr + 1e-9
+                and _referee_ok(g, best_metrics, gain)
+            )
+            referee_lane = "corr"
+            if not accepted and mrstft_lane and _mrstft_lane_ok(
+                g, best_metrics, best_corr
+            ):
+                # Accepted on spectrum, not waveform: record which lane shipped
+                # it so the ledger stays an honest transcript.
+                accepted = True
+                referee_lane = "mrstft"
+            if accepted:
+                best_corr = g["correlation"]
+                best_metrics = dict(g)
+                best_sections = copy.deepcopy(ledger["sections"])
+                ledger["best"] = g
+            else:
+                for i, sec in enumerate(ledger["sections"]):
+                    if i < len(best_sections):
+                        if "gain_history" in sec:
+                            best_sections[i]["gain_history"] = list(sec["gain_history"])
+                        # Keep the bank audit trail of the iteration being
+                        # shipped. Rolling back to `best_sections` otherwise
+                        # restored the evidence-time (empty) bank records, so the
+                        # ledger lost the record of every candidate the bank ever
+                        # proposed.
+                        if sec.get("hypothesis_bank"):
+                            best_sections[i]["hypothesis_bank"] = copy.deepcopy(
+                                sec["hypothesis_bank"]
+                            )
+                        if "partial_count" in sec:
+                            best_sections[i]["partial_count"] = sec["partial_count"]
+                        if sec.get("converged"):
+                            best_sections[i]["converged"] = True
+                            best_sections[i]["frozen_reason"] = sec.get("frozen_reason", "")
+                ledger["sections"] = copy.deepcopy(best_sections)
         ledger["iterations"].append({
             "iteration": k,
             "provider": used,
@@ -1939,14 +2318,31 @@ def run_loop(
     # jump at a real section boundary - audible as a pop mid-song). The
     # score below is recomputed on this exact render, so the ledger's
     # numbers always describe the audio that ships.
-    best_recon = render_ledger(
-        {**ledger, "sections": best_sections}, n, ola=True
+    has_cached_best = (
+        per_section_monotonic
+        and len(sec_best_mixes) == len(best_sections)
+        and all(m is not None for m in sec_best_mixes)
     )
-    _repair_seams(
-        best_recon,
-        [int(round(float(s["start"]) * sr)) for s in best_sections[1:]],
-        sr=sr,
-    )
+    if has_cached_best:
+        best_recon = _stitch_section_mixes(
+            best_sections, sec_best_mixes, n, sr, st_hw0,
+            ola=True, overlap_ola=in_loop_ola,
+        )
+    else:
+        best_recon = render_ledger(
+            {**ledger, "sections": best_sections}, n, ola=True, overlap_ola=in_loop_ola
+        )
+    if not in_loop_ola:
+        _repair_seams(
+            best_recon,
+            [int(round(float(s["start"]) * sr)) for s in best_sections[1:]],
+            sr=sr,
+        )
+    # What render_shipped needs to repeat this render from the ledger alone.
+    ledger["render"] = {
+        "overlap_ola": bool(in_loop_ola),
+        "env": {k: os.environ[k] for k in _WORKER_ENV_KEYS if os.environ.get(k)},
+    }
     ledger["energy_parity"] = {"applied": False, "gains": []}
     if energy_parity:
         # The referee optimises correlation, which is scale-invariant, so
@@ -1969,9 +2365,14 @@ def run_loop(
     wave = out / "res_best.wav"
     sf.write(str(wave), np.clip(best_recon, -1.0, 1.0), sr)
     recon_final = out / "res_final.wav"
-    final_full = render_ledger(ledger, n, ola=True)
+    if has_cached_best and ledger.get("sections") == best_sections:
+        final_full = _stitch_section_mixes(
+            ledger["sections"], sec_best_mixes, n, sr, st_hw0, ola=True,
+        )
+    else:
+        final_full = render_ledger(ledger, n, ola=True)
     sf.write(str(recon_final), np.clip(final_full, -1.0, 1.0), sr)
-    ledger["best"] = _score(y, best_recon, sr)
+    ledger["best"] = _score(y, best_recon, sr, include_perceptual=True)
     with open(out / "res_equations.txt", "w", encoding="utf-8") as f:
         f.write(_equations_text(ledger) + "\n")
     with open(ledger_path, "w", encoding="utf-8") as f:
@@ -1989,6 +2390,41 @@ def _prompt_text(ledger: Dict[str, Any]) -> str:
     from src.res_evidence import evidence_prompt
 
     return evidence_prompt(ledger)
+
+
+def _prune_stem_sections(
+    sections: Sequence[Dict[str, Any]],
+    stem_energy: float,
+    window_s: float,
+    sr: int,
+) -> List[Dict[str, Any]]:
+    """Propose the sections without their low-energy junk partials.
+
+    Returns new section dicts and leaves ``sections`` untouched, because the
+    caller may reject the proposal. This used to edit the sections in place
+    before asking: a rejected prune kept the full render as the shipped WAV
+    but left the pruned equations in the ledger, so the ledger described
+    audio nobody heard (D13, tests/test_res_shipped_equations.py - measured
+    542 of 4,839 equations left on a real stems run).
+    """
+    pruned: List[Dict[str, Any]] = []
+    for sec in sections:
+        partials = sec.get("partials", [])
+        kept: List[Dict[str, Any]] = []
+        for p in partials:
+            a = float(p.get("amplitude", 0.0))
+            lam = float(p.get("envelope_decay", 0.0))
+            span = (float(p.get("end_time", 0)) - float(p.get("start_time", 0))) or window_s
+            eff_len = min(span, 1.0 / max(2.0 * lam, 1e-4))
+            e_p = 0.5 * (a ** 2) * eff_len * sr
+            if a >= 0.001 and e_p / (stem_energy + 1e-12) >= 0.0005:
+                kept.append(p)
+        if not kept and partials:
+            kept = sorted(
+                partials, key=lambda q: float(q.get("amplitude", 0.0)), reverse=True
+            )[:3]
+        pruned.append({**sec, "partials": kept, "partial_count": len(kept)})
+    return pruned
 
 
 def run_stems_res_loop(
@@ -2161,24 +2597,9 @@ def run_stems_res_loop(
             recon_s = render_ledger(s_ledger, n, ola=True)
 
             # Prune low-energy junk partials
-            stem_energy = float(np.sum(y_s ** 2))
-            pruned_sections = []
-            for sec in s_ledger.get("sections", []):
-                kept_partials = []
-                for p in sec.get("partials", []):
-                    a = float(p.get("amplitude", 0.0))
-                    lam = float(p.get("envelope_decay", 0.0))
-                    span = (float(p.get("end_time", 0)) - float(p.get("start_time", 0))) or window_s
-                    eff_len = min(span, 1.0 / max(2.0 * lam, 1e-4))
-                    e_p = 0.5 * (a ** 2) * eff_len * sr
-                    ratio = e_p / (stem_energy + 1e-12)
-                    if a >= 0.001 and ratio >= 0.0005:
-                        kept_partials.append(p)
-                if not kept_partials and sec.get("partials"):
-                    kept_partials = sorted(sec["partials"], key=lambda q: float(q.get("amplitude", 0.0)), reverse=True)[:3]
-                sec["partials"] = kept_partials
-                sec["partial_count"] = len(kept_partials)
-                pruned_sections.append(sec)
+            pruned_sections = _prune_stem_sections(
+                s_ledger.get("sections", []), float(np.sum(y_s ** 2)), window_s, sr
+            )
 
             cand_ledger = {**s_ledger, "sections": pruned_sections}
             cand_recon = render_ledger(cand_ledger, n, ola=True)
@@ -2266,6 +2687,7 @@ def run_stems_res_loop(
     stems_dict = {
         s_name: {
             "metrics": stem_metrics[s_name],
+            "stft_half_window_s": float(stem_ledgers[s_name].get("stft_half_window_s", 0.0)),
             "sections": stem_ledgers[s_name].get("sections", []),
             "outputs": {
                 "wav": str(out / f"res_stem_{s_name}.wav"),
@@ -2287,6 +2709,10 @@ def run_stems_res_loop(
         "sections": merged_sections,
         "best": mix_metrics,
         "energy_parity": parity_info,
+        "render": {
+            "overlap_ola": False,
+            "env": {k: os.environ[k] for k in _WORKER_ENV_KEYS if os.environ.get(k)},
+        },
         "initial_correlation": mix_metrics["correlation"],
         "equation_classes": sorted(list(all_classes)) or ["damped_cosine", "glide", "filtered_noise"],
         "outputs": {

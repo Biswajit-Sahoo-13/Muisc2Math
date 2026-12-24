@@ -1,0 +1,25 @@
+{
+  "hits_original": 598,
+  "hits_recreated": 580,
+  "hits_kept_pct": 91.5,
+  "hits_true_pct": 94.1,
+  "held_bass_in_tune_pct": 98.2,
+  "held_bass_cents_off": 11.8,
+  "bass_waveform_corr": 0.969,
+  "loudness_curve_corr": 0.984,
+  "drop_original_s": 4.02,
+  "drop_recreated_s": 4.1,
+  "drop_error_ms": 80,
+  "bytes": 24857,
+  "seconds": 137.19,
+  "bits_per_second": 1449,
+  "bpm": 138.0,
+  "quality": "normal",
+  "source": {
+    "name": "01 - j-hope - MONA LISA.flac",
+    "bytes": 16443224,
+    "sha256": "421a18d2f8c3d374b77037f6949c411d2cbb8ef7f22b4e748844af7d7230af4a",
+    "start_s": 0.0,
+    "duration_s": null
+  }
+}

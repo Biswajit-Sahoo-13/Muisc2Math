@@ -107,3 +107,28 @@ depth, seam, adapter, leverage, locality) for the structure.
   of the partials (`_equations_text`).
 - **Bytebeat export** — the JS side-artifact that replays the model in a
   browser at 8 kHz.
+
+## Beat equations
+
+- **Wave equations** — a song as a sum of windowed cosines
+  (`src/wave_equation.py`): the sound itself, for any song.
+- **Texture** — seeded noise with the measured level, used only where the song
+  itself is noise.
+- **Beat equations** — a song as decaying equations on its own beat grid
+  (`src/beat_equation.py`): its tempo, hits, pitches and drop, not its
+  waveform. A different model from the RES partials, with its own renderer.
+- **Recipe** — the table of small integers that *is* a song as beat equations:
+  the dict `analyze` returns, `pack` stores and `render` plays.
+- **Step** — one sixteenth note, the time one equation lives. `u` runs 0 to 1
+  across it.
+- **Grid** — the step lines: tempo, first line, and **shifts** where the beat
+  itself moves (a video cut, a live band).
+- **Bass and kick voice** — the two phase-true oscillators below 170 Hz. The
+  kick voice speaks only when a second sound moves under the first.
+- **Tones / hiss** — the two halves of a band: exact pitches, and seeded noise.
+- **Thrift** — how hard the fitter saves bytes; with the number of voices it
+  is the size/quality dial.
+- **Drop** — the step where the bass comes back hardest and stays at the
+  song's full level.
+- **`.m2m` file** — the playable container: beat equations, a Math-DAW
+  project, or a RES ledger with or without its exact residual.

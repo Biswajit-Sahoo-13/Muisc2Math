@@ -2,7 +2,7 @@
 
 <p align="left">
   <a href="https://github.com/Biswajit-Sahoo-13/Muisc2Math/actions/workflows/ci.yml"><img src="https://github.com/Biswajit-Sahoo-13/Muisc2Math/actions/workflows/ci.yml/badge.svg" alt="CI: lint + 3-OS test matrix + provenance + wheel" /></a>
-  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/Framework-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white" alt="Streamlit" />
   <img src="https://img.shields.io/badge/DSP-librosa%20%7C%20scipy%20%7C%20soundfile-005571?style=flat-square&logo=scipy&logoColor=white" alt="DSP Core" />
   <img src="https://img.shields.io/badge/Repository-Biswajit--Sahoo--13%2FMuisc2Math-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub Repository" />
@@ -12,52 +12,114 @@
 
 > A mathematically rigorous digital signal processing (DSP) pipeline that reverse-engineers continuous instrumental and polyphonic audio files ($x(t)$) into compact analytical equations (JSON), reconstructing synthetic audio ($\hat{x}(t)$) using **Dictionary-Based Sparse Modeling**, **Constant-Q Spectrograms**, **Sinusoidal Modeling Synthesis (SMS)**, and an interactive **Multi-Track Equation DAW**.
 
-> **Measured headline (2026-10-25).** Every reconstruction is scored on the **fidelity benchmark** — *the original = 100%* — across four pillars (tone / spectrum / bands / loudness): a dense mastered hip-hop mix reaches **~70%** as pure equations at **3.6% of the file size**; a pure tonal song reaches **86%**; a pure noise-percussion song lands at **4.8%** (the honest information-theoretic floor). And with the **exact mode** — equations + a FLAC-compressed residual stream — the same reconstruction climbs to **99.97%** (exact to below one 16-bit LSB), making this the first parametric codec with a scalable lossy→exact ladder. The full measured story: [docs/BEYOND_THE_LIMITS.md](docs/BEYOND_THE_LIMITS.md), [docs/PHYSICS_ROADMAP.md](docs/PHYSICS_ROADMAP.md), [docs/NOTE_LAYER.md](docs/NOTE_LAYER.md).
+## Turn a song into equations
+
+<img src="docs/images/player.jpg" alt="The player: a waveform on graph paper, the cosine waves that make it, and switches for quality and pitch range" width="360" align="right" />
+
+```bash
+git clone https://github.com/Biswajit-Sahoo-13/Muisc2Math.git
+cd Muisc2Math
+pip install -e .
+m2m serve                       # open http://127.0.0.1:8765/beat and drop a song on the page
+m2m beat -i song.mp3 -o out     # or on the command line
+```
+
+The page plays the song from its equations, shows them while they sound, and
+compares them with the original. Everything runs on your computer.
+
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Installation](INSTALL.md)
+
+<br clear="right" />
+
+> **Three ways to turn a song into equations.**
+>
+> **Wave equations** (`m2m beat`, [docs/WAVE_EQUATIONS.md](docs/WAVE_EQUATIONS.md)): any song as a sum of short cosine waves, clean enough to listen to. *MONA LISA* (16.4 MB) becomes 2.1 MB and keeps 99.1% of the waveform's power. For the same measured quality Opus needs 1.15 to 1.48 times the bytes on average, MP3 1.35 to 1.65 times.
+>
+> **Beat equations** (`m2m beat --quality normal`, [docs/BEAT_EQUATIONS.md](docs/BEAT_EQUATIONS.md)): the song's own tempo, hits, bass line and drop in a few kilobytes. All 2:17 of *MONA LISA*, a 16.4 MB FLAC, becomes **24.9 KB** and plays in any browser, with 92% of its hits within 30 ms and 98% of its held bass in tune. It is a version of the song, not the recording: voices turn into tones.
+>
+> **The RES engine** (`m2m res`): a close fit you can read, edit and re-render, scored on the **fidelity benchmark** (*the original = 100%*, four pillars: tone / spectrum / bands / loudness). A dense mastered hip-hop mix reaches **~70%**, a pure tonal song **86%**, a pure noise-percussion song **4.8%** (the honest information-theoretic floor). As playable files its equations weigh 7-23 KB per ten seconds of the frozen fixtures. The measured story: [docs/BEYOND_THE_LIMITS.md](docs/BEYOND_THE_LIMITS.md), [docs/PHYSICS_ROADMAP.md](docs/PHYSICS_ROADMAP.md), [docs/NOTE_LAYER.md](docs/NOTE_LAYER.md).
 
 ---
 
 ## Table of Contents
 
-- [System Pipeline Architecture](#system-pipeline-architecture)
+- [System Architecture & Dual Engine Framework](#system-architecture--dual-engine-framework)
+  - [The RES Production Pipeline](#the-res-production-pipeline)
+  - [The Equation Discovery Engine](#the-equation-discovery-engine)
 - [Core Architecture and Engineering Principles](#core-architecture-and-engineering-principles)
   - [1. Spectrogram Mathematical Precision](#1-spectrogram-mathematical-precision)
   - [2. Polyphonic Peak Tracking vs Argmax Collapse](#2-polyphonic-peak-tracking-vs-argmax-collapse)
   - [3. 3-Tier Formula Architecture](#3-3-tier-formula-architecture)
-- [Equation Discovery Engine](#equation-discovery-engine)
-  - [Benchmark Partial Recovery Results](#benchmark-partial-recovery-results)
+- [Mathematical Formulations and Partial Atom Schema](#mathematical-formulations-and-partial-atom-schema)
+  - [Continuous and Damped Cosines](#continuous-and-damped-cosines)
+  - [Glide Trajectories with Quadratic Phase Correction](#glide-trajectories-with-quadratic-phase-correction)
+  - [Class B Harmonic Strings](#class-b-harmonic-strings)
+  - [Class C Modal Bundles and Class C++ / E Noise](#class-c-modal-bundles-and-class-c--e-noise)
+  - [Partial Atom Schema Reference](#partial-atom-schema-reference)
+  - [Tier 1 Acoustic Formula Bank](#tier-1-acoustic-formula-bank)
+- [Physics Models, Refiners, and Flag Gates](#physics-models-refiners-and-flag-gates)
+  - [Phase Origin Re-Referencing](#phase-origin-re-referencing)
+  - [Main-Lobe Brent Refinement](#main-lobe-brent-refinement)
+  - [Analytic Log-Linear Envelope Fitting](#analytic-log-linear-envelope-fitting)
+  - [Heterodyne De-Chirp Demodulation](#heterodyne-de-chirp-demodulation)
+  - [Whistle Suppression and Caustic Shadowing](#whistle-suppression-and-caustic-shadowing)
+  - [Flag-Gated Physics and Environment Variables](#flag-gated-physics-and-environment-variables)
 - [High-Fidelity Reconstruction: Sinusoidal Modeling Synthesis](#high-fidelity-reconstruction-sinusoidal-modeling-synthesis)
   - [Measured Benchmarks and Correction Values](#measured-benchmarks-and-correction-values)
   - [What Material Does This Reconstruct Best?](#what-material-does-this-reconstruct-best)
-  - [Will it work on *your* song?](#will-it-work-on-your-song)
-  - [Where this product shines — and where it does not](#where-this-product-shines--and-where-it-does-not)
-  - [What the metrics mean](#what-the-metrics-mean)
-  - [Performance and footprint](#performance-and-footprint)
-  - [Measured Limits (not projections)](#measured-limits-not-projections)
+  - [Will It Work on Your Song?](#will-it-work-on-your-song)
+  - [Where This Product Shines — and Where It Does Not](#where-this-product-shines--and-where-it-does-not)
+  - [What the Metrics Mean](#what-the-metrics-mean)
+  - [Performance and Footprint](#performance-and-footprint)
+  - [Measured Limits (Not Projections)](#measured-limits-not-projections)
+  - [Attribution of the +0.8437 Recovery](#attribution-of-the-08437-recovery)
 - [Closed-Loop Error Correction and Alignment](#closed-loop-error-correction-and-alignment)
   - [Multi-Stage Alignment Pipeline](#multi-stage-alignment-pipeline)
   - [Energy Guard and Objective Function Constraints](#energy-guard-and-objective-function-constraints)
 - [Reverse Engineering and Synthesis (RES) Engine](#reverse-engineering-and-synthesis-res-engine)
+  - [The Production Loop and Tournament Bank](#the-production-loop-and-tournament-bank)
+  - [LLM Hypothesis Proposers with Machine-Checked Receipts](#llm-hypothesis-proposers-with-machine-checked-receipts)
 - [The Fidelity Benchmark and the Exact Mode](#the-fidelity-benchmark-and-the-exact-mode)
-- [The Note Layer: frequency-native equations](#the-note-layer-frequency-native-equations)
-- [Handing this project to an AI agent](#handing-this-project-to-an-ai-agent)
-- [Quickstart Guide](#quickstart-guide)
-  - [1. Interactive Web Studio](#1-interactive-web-studio)
-  - [2. Sample tests and provenance](#2-sample-tests-and-provenance)
-  - [3. CLI Execution Examples](#3-cli-execution-examples)
-  - [4. Running Unit Tests](#4-running-unit-tests)
-- [Complete CLI Command Reference](#complete-cli-command-reference)
+  - [The 4-Pillar Fidelity Benchmark](#the-4-pillar-fidelity-benchmark)
+  - [The Exact Mode](#the-exact-mode)
+- [Beat Equations: A Song in a Few Kilobytes](#beat-equations-a-song-in-a-few-kilobytes)
+- [The Note Layer: Frequency-Native Equations](#the-note-layer-frequency-native-equations)
+- [Handing This Project to an AI Agent](#handing-this-project-to-an-ai-agent)
+- [Installation and Environment Setup](#installation-and-environment-setup)
+  - [Prerequisites](#prerequisites)
+  - [Virtual Environment Setup](#virtual-environment-setup)
+  - [Tiered Package Installation](#tiered-package-installation)
+  - [Unified Command Execution (python main.py and m2m)](#unified-command-execution-python-mainpy-and-m2m)
+- [Multi-Interface Operational Usage Guide](#multi-interface-operational-usage-guide)
+  - [1. CLI Reference & Execution Examples](#1-cli-reference--execution-examples)
+    - [Flagship RES Subcommand (34 Flags)](#flagship-res-subcommand-34-flags)
+    - [The 4-Preset Registry](#the-4-preset-registry)
+    - [Complete 24-Subcommand Summary Table](#complete-24-subcommand-summary-table)
+  - [2. Interactive Web Studio (app.py)](#2-interactive-web-studio-apppy)
+  - [3. Local API Server (src/res_server.py)](#3-local-api-server-srcres_serverpy)
+  - [4. Browser Extension (extension/)](#4-browser-extension-extension)
+- [Testing and Verification Guide](#testing-and-verification-guide)
+  - [Full Pytest Suite Execution](#full-pytest-suite-execution)
+  - [The 10 Architectural Test Domains (All 89 Test Files)](#the-10-architectural-test-domains-all-89-test-files)
+  - [Defect-Driven Development (Pinned Defects D9-D15)](#defect-driven-development-pinned-defects-d9-d15)
+  - [Browser Extension Self-Test](#browser-extension-self-test)
+  - [Scoreboard Provenance Verification](#scoreboard-provenance-verification)
+  - [Bug-Class Code Linting](#bug-class-code-linting)
 - [Project Directory Architecture](#project-directory-architecture)
 - [License and Attribution](#license-and-attribution)
 
 ---
 
-## System Pipeline Architecture
+## System Architecture & Dual Engine Framework
 
-The project ships **two engines sharing one analysis front-end**. The flagship is the **RES production pipeline** (`main.py res`) — the one the fidelity benchmark scores. The **Equation Discovery Engine** (`main.py discover-equations`) is the symbolic-regression subsystem for formula hunting.
+The system ships **two complementary engines sharing a unified DSP analysis front-end**:
 
-### The RES production pipeline (2026-10-25)
+1. **The RES Production Pipeline (`main.py res`, `src/res_loop.py`):** The flagship reverse-engineering engine that converts full polyphonic tracks into analytic partial ledgers, iterates through coordinate lifting and hypothesis tournaments under a referee loop, and synthesizes verifiable audio scored on the 4-pillar fidelity benchmark.
+2. **The Equation Discovery Engine (`main.py discover-equations`, `src/formula_bank.py`):** The symbolic regression subsystem that hunts closed-form acoustic formulas, balancing mean-squared error (MSE) against Abstract Syntax Tree (AST) complexity along a Pareto boundary.
 
-What `main.py res` actually runs, including the note layer, the stochastic noise physics, the referee, and the exact mode:
+### The RES Production Pipeline
+
+The production pipeline decomposes continuous audio $x(t)$ into parametric mathematical equations across three distinct stages:
 
 ```mermaid
 flowchart TD
@@ -84,12 +146,50 @@ flowchart TD
         K --> O["OLA Crossfades + Smoothstep<br/>Seam Repair (de-click)"]
         O --> P["Loudness Parity<br/>(per-section gain, rms or ls)"]
         P --> Q["Fidelity Benchmark<br/>tone - spectrum - bands - loudness<br/>(original = 100%)"]
-        Q --> OUT1["Equation Sheet<br/>(~3.6% of source, ~70% fidelity)"]
-        Q --> OUT2["Exact Mode<br/>+ FLAC residual = 99.97%"]
+        Q --> OUT1["Equations<br/>(.m2m file, ~70% fidelity)"]
+        Q --> OUT2["Exact Mode<br/>+ residual = the original's samples"]
     end
 ```
 
-### The Equation Discovery path (`main.py discover-equations`)
+#### Stage 1: Evidence Stage (Sectioning, Multi-Resolution & Phase Alignment)
+- **Tri-Mode Stem Separation (`src/res_evidence.py`):**
+  - *Native DSP Partition of Unity:* Zero-phase 4th-order Butterworth low-pass filter (`scipy.signal.sosfiltfilt`, $<120\text{ Hz}$) combined with Harmonic-Percussive Source Separation (HPSS). Guarantees perfect acoustic reconstruction $y_{\text{bass}} + y_{\text{drums}} + y_{\text{vocals}} + y_{\text{other}} = y$ to machine precision ($<10^{-12}$).
+  - *Deep-Learning Demucs Separation:* External subprocess integration (`--stems demucs` or `--stems auto`) isolating 4 musical stems via Hybrid Transformer models.
+  - *Directory Ingestion:* Accepts pre-separated stem directories directly (`--stems <path>`).
+- **Multi-Resolution Spectral Analysis (`src/res_evidence.py`):**
+  - Low band ($<250\text{ Hz}$, $N=4096$): dense frequency resolution for fundamental bass notes.
+  - Mid band ($250\text{--}2000\text{ Hz}$, $N=2048$): balanced temporal and spectral resolution for chords and vocals.
+  - High band ($>2000\text{ Hz}$, $N=512$): high temporal precision for percussive attacks and sibilance, protected by a reserved high-frequency track quota preventing spectral tilt starvation.
+- **Beat-Aware Sectioning:** Audio is cut into musical sections ($\sim 2.5\text{ s}$ or beat-quantised via multi-band spectral flux) to align optimization windows with musical timing.
+- **Phase Origin Re-Referencing (`src/res_evidence.py`):**
+  Resolves the fundamental coordinate mismatch between analysis window centers and section start boundaries:
+  $$\Delta \phi = 2\pi f (t_{\text{origin}} - t_{\text{sec\_start}}) \quad \text{(for static and damped sinusoids)}$$
+  $$\Delta \phi = 2\pi (f - f_{\text{ref}}) (t_{\text{origin}} - t_{\text{sec\_start}}) \quad \text{(for glides)}$$
+  This correction recovers $+0.8095$ correlation on full mixes, preventing destructive inter-frame phase rotation.
+
+#### Stage 2: The Loop & Hypothesis Tournament (`src/res_loop.py`, `src/res_bank.py`)
+- **Coordinate Lifter:** Greedy matching pursuit refitting amplitude, phase, exponential decay rate, and frequency per section.
+- **Joint TRF Refiner (`--joint-refine`):** Clustered trust-region reflective least-squares optimization over partials within $\le 10\text{ Hz}$ to decouple colliding sub-bass unisons without flanging.
+- **Hypothesis Tournament:** Compares and proposes mathematical structures across 5 distinct model families:
+  - *Class B:* Inharmonic harmonic strings (stiff string physical models).
+  - *Class C:* Modal percussive bundles (exponentially decaying modal strike clusters).
+  - *Class C++:* Shaped stochastic filtered noise with temporal envelope tracking.
+  - *Class E:* Autoregressive LPC formant noise for sustained breath and resonance.
+  - *Class D:* Sibilance burst models for vocal plosives and high-frequency friction.
+- **Dual-Lane Referee:**
+  - *Time-Domain Gate:* Demands strict reduction in residual energy and waveform correlation improvement beating overfit noise margins:
+    $$\Delta E > \epsilon E_y + \frac{k \cdot p}{n} E_{\text{resid}}$$
+  - *Spectral Acceptance Lane (`--spectral-lane`):* Evaluates stochastic classes on Log-Spectral Distance (LSD) and multi-resolution STFT rather than raw time-domain phase alignment.
+- **Note Layer (`src/note_layer.py`):** Detects beat pairs ($|f_1 - f_2| \le 15\text{ Hz}$, $\le 60\text{ cents}$), snaps carriers to 12-TET tuning ($\le 25\text{ cents}$), and segments discrete 808 sub-bass note events.
+
+#### Stage 3: Packaging, Shipped Render & Exact Mode
+- **Continuous Hann Overlap-Add (OLA):** Raised-cosine crossfading between sections eliminating edge clicks.
+- **Smoothstep Seam Repair:** Applies $C^1$-continuous $u^2(3-2u)$ polynomial repair across section seams when boundary jumps exceed $3\times$ the median step delta, eliminating 13.8× jump clicks.
+- **Loudness Parity (`--energy-parity`):** Calibrates per-section output gain in `rms` mode (loudness parity) or `ls` mode (least-squares optimal).
+- **Exact Mode (`src/exact_codec.py`):** Stores what the equations miss as an integer residual on the source's own PCM grid. Adding it back returns the original's samples, checked by a CRC.
+- **4-Pillar Fidelity Benchmark (`src/fidelity.py`):** Evaluates overall fidelity against the original reference ($100\%$) across Tone, Spectrum, Bands, and Loudness.
+
+### The Equation Discovery Engine
 
 The symbolic-regression subsystem hunts closed-form formulas (Pareto trade-off between fit error and expression complexity) — the path the bytebeat and formula-bank tools build on:
 
@@ -157,18 +257,106 @@ graph TD
 
 ---
 
-## Equation Discovery Engine
+## Mathematical Formulations and Partial Atom Schema
 
-Audio inverse problems are ill-posed: multiple parameter combinations can produce identical spectral projections. M2M (RES) models synthesis inversion as a multi-objective optimization problem:
+Every sound object discovered by the engine is mapped to an analytical equation. To avoid representation drift between analysis and resynthesis, all parametric atoms are governed by strict mathematical laws and verified against the partial schema (`src/partial_schema.py`).
 
-1. **Beam Search over Formula Bank:** Parameter spaces `(decay_lambda, timbre_param)` are explored across multiple random seeds using L-BFGS-B bound optimization. Amplitude acts as a global linear scale and is solved via projection.
-2. **Abstract Syntax Tree (AST) Complexity Scoring:** Complexity is measured via weighted AST operations (transcendental functions, powers, additions) rather than raw string length.
-3. **Pareto Optimization:** Non-dominated solutions along the `(spectral_mse, complexity)` boundary are preserved.
-4. **Complexity-Aware Selection:** The simplest equation within 2% of the optimal spectral error boundary is automatically selected, preventing overfitting without sacrificing fidelity.
-5. **Recursive Library Learning (InceptionSR):** Individual partials are fitted iteratively against the time-domain residual and subtracted in an Orthogonal Matching Pursuit (OMP) fashion.
+### Continuous and Damped Cosines
 
-### Benchmark Partial Recovery Results
+Stationary and exponentially decaying sinusoidal partials (`src/res_synthesis.py`) are rendered via:
 
+$$s(t) = A \cdot e^{-\lambda \max(t - t_0, 0)} \cdot \cos(2\pi f_0 t_{\text{fit}} - \phi) \cdot M(t)$$
+
+where:
+- $A \in \mathbb{R}^+$ is the linear peak amplitude.
+- $\lambda \ge 0$ is the exponential decay rate ($1/\text{s}$). Partials with $\lambda = 0$ represent undamped continuous tones.
+- $f_0$ is the refined fundamental frequency (Hz).
+- $t_{\text{fit}} = t - t_{\text{origin}}$ anchors phase integration to the section's reference origin.
+- $\phi$ is the initial phase angle in radians.
+- $M(t) = \mathbf{1}_{[t_{\text{start}}, t_{\text{end}}]}(t)$ is the rectangular temporal support mask.
+
+### Glide Trajectories with Quadratic Phase Correction
+
+Continuous glides and portamento trajectories (`src/sinusoidal_model.py`, `src/res_synthesis.py`) interpolate frequency across discrete frame boundaries:
+
+$$s(t) = G \cdot A(t) \cdot \cos(\theta(t) - \phi) \cdot M(t)$$
+
+The instantaneous phase accumulator integrates instantaneous frequency trajectories:
+
+$$\theta(t) = \int_0^t 2\pi f(\tau) \, d\tau + 2\pi(f_{\text{ref}} - f_{\text{anchor}}) t_{\text{fit}}$$
+
+To eliminate intra-frame phase velocity mismatch, a quadratic intra-frame correction is applied across normalized frame time $u \in [0, 1]$:
+
+$$\Delta \theta_{\text{intra}}(u) = -\pi u(1-u) \Delta f \Delta t$$
+
+where $\Delta f = f_{k+1} - f_k$ and $\Delta t$ is the frame hop duration. This guarantees $C^1$-continuous phase continuity across arbitrary vibrato and glissando transitions.
+
+### Class B Harmonic Strings
+
+Inharmonic string instruments (pianos, plucked guitars, acoustic basses) follow the stiff-string dispersion model formulated by Valette & Cuesta (`src/res_bank.py`):
+
+$$f_m = m f_0 \sqrt{1 + B m^2}, \quad m \in \{1, 2, \dots, M\}$$
+
+$$\sigma_m = a + b f_m$$
+
+$$s(t) = \sum_{m=1}^M A_m e^{-\sigma_m \max(t - t_0, 0)} \cos(2\pi f_m t_{\text{fit}} - \phi_m)$$
+
+where $B$ is the dimensionless inharmonicity coefficient and $\sigma_m$ models frequency-dependent viscoelastic damping.
+
+### Class C Modal Bundles and Class C++ / E Noise
+
+- **Class C (Percussive Modal Bundles):** Models percussive strikes (kick drums, toms, woodblocks) as bundles of decaying modes sharing a synchronous onset timestamp $t_0$:
+  $$s_{\text{modal}}(t) = \sum_{k=1}^K A_k e^{-\lambda_k (t - t_0)} \cos(2\pi f_k (t - t_0) - \phi_k) \cdot u(t - t_0)$$
+- **Class C++ (Filtered Stochastic Noise):** Generates wideband unpitched acoustic textures (cymbals, hi-hats, snare wires):
+  $$X(f) = \text{FFT}(\mathbf{w}_{\text{seed}}) \cdot H_{\text{band}}(f)$$
+  where $\mathbf{w}_{\text{seed}}$ is deterministic white noise derived from an explicit PRNG seed, shaped by multi-band frequency profiles and modulated by dynamic temporal amplitude trajectories `band_traj`.
+- **Class E (Autoregressive LPC Formant Noise):** Models colored vocal breath, bowed friction, and wind instrument noise through all-pole linear predictive filters:
+  $$s_{\text{lpc}}(t) = \sum_{k=1}^p a_k s_{\text{lpc}}(t - k) + e(t), \quad e(t) \sim \mathcal{N}(0, \sigma^2)$$
+
+### Partial Atom Schema Reference
+
+The partial representation is a rigid schema, not an untyped dictionary. Defined centrally in `src/partial_schema.py` and strictly validated by `tests/test_partial_schema.py`:
+
+| Category | Field Name | Type | Applicable Models | Description |
+|---|---|---|---|---|
+| **Common** | `model` | `str` | All | Registered model family: `"constant"`, `"damped"`, `"glide"`, `"filtered_noise"`, `"lpc_noise"` |
+| | `frequency` | `float` | Tonal | Fundamental or center frequency in Hz |
+| | `amplitude` | `float` | All | Linear peak amplitude |
+| | `phase` | `float` | Tonal | Initial phase angle in radians |
+| | `envelope_decay` | `float` | All | Exponential decay rate $\lambda$ ($1/\text{s}$) |
+| | `envelope_t0` | `float` | All | Temporal onset timestamp in seconds |
+| | `start_time`, `end_time` | `float` | All | Active temporal boundary window $[t_{\text{start}}, t_{\text{end}}]$ in seconds |
+| **Tonal** | `envelope_a0` | `float` | Tonal | Pre-decay peak amplitude at $t=t_0$ |
+| | `projection_gain` | `float` | Tonal | Analytic least-squares orthogonal projection scalar |
+| | `freq_spread_hz` | `float` | Tonal | Frequency divergence bandwidth across overtone clusters |
+| | `phase_origin` | `float` | Tonal | Analysis window coordinate origin for phase re-referencing |
+| | `phase_ref_hz` | `float` | Tonal | Reference frequency used for coordinate transformation |
+| | `window_end` | `float` | Tonal | Termination timestamp of the enclosing analysis window |
+| | `trajectory_refined` | `bool` | `"glide"` | Flag confirming bounded Brent trajectory refinement |
+| | `m` | `int` | `"constant"` | Harmonic overtone order ($m \in \mathbb{N}$) |
+| **Stochastic** | `seed` | `int` | Noise | Deterministic PRNG seed ensuring bit-exact resynthesis |
+| | `band_centers`, `band_mags` | `list` | `"filtered_noise"` | Bandpass center frequencies (Hz) and linear magnitudes |
+| | `band_edges`, `band_traj` | `list` | `"filtered_noise"` | Filter cutoff boundaries and time-varying envelope arrays |
+| | `lpc_coeffs`, `lpc_order` | `list`, `int` | `"lpc_noise"` | Autoregressive coefficients $a_k$ and filter order $p$ |
+| | `sibilance` | `bool` | Noise | Distinguishes vocal sibilance bursts from ambient noise |
+| **Shared** | `trajectory` | `list` | `"glide"` | Sequence of $(t, f(t))$ instantaneous coordinate points |
+| | `unit_step` | `bool` | All | Enforces causal Heaviside step $u(t - t_0)$ at onset |
+| | `note_group` | `str` | All | Links partials belonging to the same 808 note or beat pair |
+
+### Tier 1 Acoustic Formula Bank
+
+The Equation Discovery Engine (`main.py discover-equations`) fits analytical closed-form equations via L-BFGS-B optimization over the core formula library (`src/formula_bank.py`):
+
+| Formula Class | Analytical Formulation | Optimization Parameters |
+|---|---|---|
+| **Pure Sine** | $x(t) = A e^{-\lambda t} \sin(2\pi f_0 t)$ | $A, \lambda, f_0$ |
+| **Sawtooth (Arctan/Cot)** | $x(t) = \frac{2A}{\pi} e^{-\lambda t} \arctan(\cot(\pi f_0 t))$ | $A, \lambda, f_0$ |
+| **Harmonic Power Saw** | $x(t) = A e^{-\lambda t} \sum_{h=1}^H \frac{1}{h^p} \sin(2\pi h f_0 t)$ | $A, \lambda, f_0, p, H$ |
+| **Soft-Square (Tanh)** | $x(t) = A e^{-\lambda t} \tanh(k \sin(2\pi f_0 t))$ | $A, \lambda, f_0, k$ |
+| **FM Synthesis** | $x(t) = A e^{-\lambda t} \sin(2\pi f_0 t + I e^{-2\lambda t} \sin(4\pi f_0 t))$ | $A, \lambda, f_0, I$ |
+| **Inharmonic Series** | $x(t) = A e^{-\lambda t} \sum_h \frac{1}{h^p} \sin(2\pi h f_0 \sqrt{1 + B h^2} t)$ | $A, \lambda, f_0, p, B$ |
+
+#### Benchmark Partial Recovery Results
 Evaluated on a synthetic triad benchmark with known analytical parameters:
 
 | Partial | Detected Parameters | Ground Truth | Absolute Frequency Error |
@@ -176,6 +364,65 @@ Evaluated on a synthetic triad benchmark with known analytical parameters:
 | A4 | 439.9993 Hz, A=0.4850, λ=1.0982 | 440.0000 Hz, A=0.4987, λ=1.1000 | < 0.001 Hz |
 | C#5 | 554.3639 Hz, A=0.2806, λ=1.4495 | 554.3650 Hz, A=0.2909, λ=1.4500 | < 0.002 Hz |
 | E5 | 659.2550 Hz, A=0.1990, λ=1.7976 | 659.2550 Hz, A=0.2078, λ=1.8000 | < 0.001 Hz |
+
+---
+
+## Physics Models, Refiners, and Flag Gates
+
+To guarantee that reconstructed equations reflect authentic acoustics rather than numerical artifacts, M2M incorporates physics-grounded refiners and gating heuristics.
+
+### Phase Origin Re-Referencing
+
+In classical Sinusoidal Modeling Synthesis, analysis windows slide across time while tracking peaks relative to the center of each analysis frame $t_{\text{origin}}$. However, the production resynthesis engine renders partials on the musical section's coordinate timeline $t_{\text{sec\_start}}$.
+
+If uncorrected, this coordinate mismatch introduces a destructive phase rotation of $2\pi f(t_{\text{origin}} - t_{\text{sec\_start}})$, rotating high frequencies through hundreds of arbitrary cycles. `src/res_evidence.py::_rephase_to_section` executes an analytical coordinate transform prior to loop entry:
+
+$$\phi_{\text{corrected}} = \phi_{\text{raw}} - \Delta \phi \pmod{2\pi}$$
+
+This single physical correction accounts for **+0.8095** of the +0.8437 waveform correlation recovery on full mixes (`mix_lost`).
+
+### Main-Lobe Brent Refinement
+
+STFT bin quantization introduces frequency estimation errors up to $\pm \frac{f_s}{2N}$. To achieve sub-Hertz precision, `src/sinusoidal_model.py::_main_lobe_refine` executes a bounded 1D Brent minimization constrained strictly within the Dirichlet sinc main lobe of the analysis window:
+
+$$|df| < \frac{1}{T_{\text{window}}}$$
+
+A coarse grid search with step size $\le \frac{0.40}{T_{\text{window}}}$ locates the primary bracket before Brent minimization, preventing convergence onto sidelobes (fixed in Defect D12).
+
+### Analytic Log-Linear Envelope Fitting
+
+Window edge tapering distorts frame amplitude measurements at partial onset and offset boundaries. Rather than taking raw boundary values, `src/sinusoidal_model.py::_fit_exponential_decay` discards edge-padded frames and performs linear regression over internal logarithmic magnitudes:
+
+$$\ln A(t) = \ln A_0 - \lambda (t - t_0)$$
+
+This yields unbiased physical damping rates $\lambda$ and stable initial amplitudes $A_0$.
+
+### Heterodyne De-Chirp Demodulation
+
+Rapid frequency sweeps (such as fast synth arpeggios and vocal glissandos) smear energy across multiple STFT bins. Heterodyne de-chirp demodulation (`src/sinusoidal_model.py`) shifts the partial down to complex baseband:
+
+$$y_{\text{base}}(t) = y(t) \cdot e^{-j \theta_{\text{approx}}(t)}$$
+
+The baseband signal is filtered through a 4th-order zero-phase Butterworth low-pass filter at $0.4 f_{\text{base}}$, and its unwrapped instantaneous phase is differentiated to reconstruct the exact instantaneous frequency trajectory $f(t)$ without tracking lag.
+
+### Whistle Suppression and Caustic Shadowing
+
+- **Anti-Birdie Whistle Suppression (`src/res_synthesis.py`):** Low-amplitude partials above 1000 Hz sustaining longer than 100 ms can create unmusical parasitic whistling artifacts. The engine enforces an exponential decay floor $\lambda \ge \lambda_{\text{min}}$ on high-frequency partials, terminating runaway whistles.
+- **Caustic Corridor Shadowing (`src/sinusoidal_model.py`):** Upper vibrato harmonics frequently shatter into fragmented stationary caustics. Caustic shadowing links harmonic tracks $m \cdot f_0(t)$ with a multi-harmonic guard ($\ge 3$ harmonics) to protect vibrato continuity.
+
+### Flag-Gated Physics and Environment Variables
+
+To protect published scoreboard metrics against drift, experimental refiners and computational heuristics remain flag-gated until fully benchmarked:
+
+| Flag / Environment Variable | Component | Default | Description |
+|---|---|---|---|
+| `M2M_EXCITER` | Exciter physics (`src/res_bank.py`) | Disabled (`0`) | Enables broadband strike bursts for percussive attacks |
+| `RES_NO_HETERODYNE` | Demodulation (`src/sinusoidal_model.py`) | Enabled (unset) | Set to `1` to disable heterodyne de-chirp demodulation |
+| `RES_NO_SHADOW` | Caustic tracking (`src/sinusoidal_model.py`) | Enabled (unset) | Set to `1` to disable caustic corridor shadowing |
+| `RES_EXPAND_UNGATED` | Harmonic expansion | Disabled (unset) | Set to `1` to permit harmonic glide expansion for unrefined glides |
+| `--polish` | CLI flag (`src/res_loop.py`) | Disabled (`False`) | Activates continuous decay refinement around grid points |
+| `--mrstft-lane` | CLI flag (`src/res_loop.py`) | Disabled (`False`) | Activates multi-resolution STFT referee lane |
+| `--joint-refine` | CLI flag (`src/res_loop.py`) | Disabled (`False`) | Activates trust-region reflective joint least-squares optimization |
 
 ---
 
@@ -293,11 +540,11 @@ strong; work on the percussion and it is telling you the truth.
 open, read, edit and re-render.** That is the product, and it is what
 separates this from a codec, a stem separator or a mastering tool.
 
-On the 10 s drum-stem fixture the whole reconstruction is **442 partials,
-about 2,650 numbers, against 220,500 audio samples — 83× smaller** — and
-every one of those numbers is a frequency, an amplitude, a phase, a decay
-or a support window. That compression is only useful if the numbers mean
-something, and here they do.
+On the 10 s drum-stem fixture the whole reconstruction is **442 partials in
+a 9.4 KB playable file, against 441 KB of raw audio — 47× smaller** — and
+every number in it is a frequency, an amplitude, a phase, a decay, a support
+window or a point on a glide. That compression is only useful if the numbers
+mean something, and here they do.
 
 **Where it shines:**
 
@@ -403,23 +650,43 @@ job runner rather than a live instrument.
 
 ---
 
-### Measured Limits (not projections)
+### Measured Limits (Not Projections)
 
-Every figure below is measured by `tools/bottleneck_scoreboard.py` on a frozen fixture set and recorded in `data/output/scoreboard.json`, with the exact command and the ledger path stored alongside it. See `docs/res_research.md` § Phase 7 for provenance.
+Every figure below is measured by `tools/bottleneck_scoreboard.py` on a frozen fixture set and recorded in `data/output/scoreboard.json`, with the exact command and the ledger path stored alongside it. Provenance is verified by `tools/verify_scoreboard.py`.
 
-- **Full mix, 10 s, 6 iterations:** `Metre - Lost.mp3` → **corr 0.8518, SNR 5.61 dB, LSD 3.61 dB**. Dense mastered material lands in the 0.80–0.86 band: multiband brickwall limiting, saturation and microsecond phase jitter are real limits on deterministic sinusoidal correlation.
-- **Separated stems (native DSP partition of *j-hope - MONA LISA*, 10 s):** vocals **0.7535**, other **0.7376**, bass **0.6160**, drums **0.4107**. Tonal stems land in the 0.62–0.76 band.
-- **Percussion is the hard case.** A drum stem reconstructs at **0.4107 correlation / LSD 18.04 dB**: a kick, a snare and a hi-hat are not sums of sinusoids, and even at 12 hits per section the percussive class can only afford 6 modes per hit. This is a modelling limit, not a renderer limit.
-- **The renderer/analyser replica invariant is now enforced by test.** `tests/test_res_replica.py` compares the analyser's own output against the RES render of the *same* fitted parameters — the only comparison that can detect a replica gap, since the loop overwrites each section's recorded metric with the RES renderer's own score. `tests/test_res_phase_origin.py` pins the phase re-referencing law and the section-assignment rule.
-- **Where the +0.8437 recovery came from, measured.** Reverting one file at a time to the release commit attributes it to the phase re-referencing in `src/res_evidence.py`, not to the acceptance gate. The class-C gate is worth **+0.0341** on the full mix and is **negative (−0.0087) on the drum stem**; the remaining **+0.8095** is the phase-origin fix. The `baseline_head` and `bisected_d2` labels exist so both claims stay checkable.
+#### Canonical Scoreboard Benchmark: Label `after` (10 s, 6 iterations)
 
-**2026-10-25 engine update** (measured in `out/` runs and on the fidelity benchmark; the scoreboard rows above remain the frozen provenance until the new labels finalize — see `docs/PHYSICS_ROADMAP.md`):
+| Fixture | Signal Type | Pearson Correlation | Initial Correlation | SNR (dB) | Log-Spectral Dist (LSD dB) | Onset Correlation | Segmental SNR (dB) | Partials |
+|---|---|---|---|---|---|---|---|---|
+| `mix_lost` | Full Mix (*Metre - Lost.mp3*) | **0.851825** | 0.651107 | **5.607** | **3.611** | 0.538581 | -0.633 | 391 |
+| `stem_vocals` | Vocal Stem (*MONA LISA*) | **0.753545** | 0.627144 | **3.600** | **9.112** | 0.477438 | 2.091 | 540 |
+| `stem_other` | Instrumental Stem (*MONA LISA*) | **0.737649** | 0.638948 | **3.397** | **9.504** | 0.308074 | 1.726 | 347 |
+| `stem_bass` | Bass Stem (*MONA LISA*) | **0.616000** | 0.518189 | **1.995** | **3.029** | 0.429034 | -4.249 | 109 |
+| `stem_drums` | Drum Stem (*MONA LISA*) | **0.410701** | 0.179497 | **0.449** | **18.035** | 0.684113 | -0.398 | 442 |
 
-- **The drums wall moved.** With real Demucs stems + the stochastic noise physics, the drums stem of *MONA LISA* reconstructs at **0.79 correlation** (was 0.4107 on the drum fixture) — the orthogonality wall is now an input-quality problem, not a modelling one.
-- **The shipped render is de-clicked and at level.** OLA crossfades + smoothstep seam repair (a 13.8× boundary jump removed) and per-section loudness parity (`--energy-parity --parity-mode rms`) are on every shipped render.
-- **The exact mode exists.** Equations + a FLAC-compressed residual reconstruct **99.97%** (exact to below one 16-bit LSB) — the first exact-mode member of the parametric codec family. The ladder: 319 equations at 3.6% of source = 68.7%, + 16-bit residual = 99.97%.
-- **The note layer reads the 808.** Beat pairs (carrier, beat rate, decays), 12-TET snap, and discrete sub-bass note events with their measured attack drop are recorded in every ledger.
-- **The extremes are measured**: a pure 12-TET tonal song hits **86.0%** (the current architecture's ceiling — the remaining 14% is attack/envelope physics), a pure noise-percussion song **4.8%** (the information-theoretic floor).
+#### Four Canonical Provenance Labels
+
+| Label | Tree State / Provenance | `mix_lost` Correlation | Verification Status |
+|---|---|---|---|
+| `after` | Current production tree (full loop + phase-origin fix + acceptance gate) | **0.851825** | `consistent=True, improved=True` |
+| `bisected_d2` | Production tree minus class-C gate hunk | **0.817686** | `consistent=True, improved=True` |
+| `baseline_head` | Release commit re-run in-tree (pre-phase fix) | **0.008146** | `consistent=True, improved=False` (expected regression) |
+| `baseline` | Historical reference baseline | **0.008146** | `consistent=True, improved=False` (expected regression) |
+
+### Attribution of the +0.8437 Recovery
+
+Reverting one file at a time against the release commit establishes the exact mathematical attribution of the recovery from $0.008146$ to $0.851825$:
+
+1. **Phase Origin Re-Referencing (`src/res_evidence.py::_rephase_to_section`):** Accounts for **+0.8095** (95.9% of the recovery) on `mix_lost`. The SMS analysis window origin and the section start origin differed by hundreds of phase cycles; rotating the phase once at build time restored inter-section coherence.
+2. **Class-C Modal Acceptance Gate (`src/res_bank.py`):** Accounts for **+0.0341** on `mix_lost`, while remaining slightly negative ($-0.0087$) on `stem_drums`. The gate prevents overfit noise insertion but was never the root cause of the initial collapse.
+3. **Replica Invariant Guarantee:** `tests/test_res_replica.py` and `tests/test_res_phase_origin.py` pin the agreement between analyser parameters and RES resynthesis to $>0.98$ correlation (agreement $<10^{-11}\text{ rad}$), preventing future representation drift.
+
+**2026-10-25 Engine Update Measured Milestones:**
+- **The drums wall moved:** With real Demucs stems and stochastic noise physics, the drums stem of *MONA LISA* reconstructs at **0.79 correlation** (up from 0.4107 on the synthetic drum fixture) — demonstrating that input separation quality, not modeling capacity, was the previous constraint.
+- **De-clicked and loudness-matched renders:** Continuous Hann OLA crossfades and smoothstep seam repair ($u^2(3-2u)$ eliminating a 13.8× boundary jump) run on every shipped render alongside RMS loudness parity (`--energy-parity --parity-mode rms`).
+- **Exact mode:** Equations + residual return the source's own samples. (The first version did not: it scaled the residual to its own peak, and 44.6% of the samples of a real run came back up to two steps wrong — defect D14, fixed 2026-12-24.)
+- **Frequency-native note layer:** Detects sub-bass 808 note events (e.g. $43.2 \to 42.3\text{ Hz}$ attack pitch drop), 12-TET carrier snapping, and detuned unison beat pairs.
+- **Fidelity extremes:** Pure 12-TET tonal song hits **86.0%** (engine ceiling), while pure noise percussion lands at **4.8%** (information-theoretic floor).
 
 ---
 
@@ -454,6 +721,8 @@ Any correction candidate that collapses signal energy or causes runaway gain is 
 
 ## Reverse Engineering and Synthesis (RES) Engine
 
+### The Production Loop and Tournament Bank
+
 The RES loop (`src/res_loop.py`) incorporates Phase 5 stabilization:
 
 - **Raised-Cosine Hann Overlap-Add (OLA):** Replaced hard-boundary slicing with continuous Hann crossfades, eliminating transient edge clicks on vocal plosives and pads.
@@ -463,277 +732,509 @@ The RES loop (`src/res_loop.py`) incorporates Phase 5 stabilization:
 
 > **Which of these actually run.** Since the 2026-10-24/25 engine update, the OLA seam smoother and the smoothstep seam repair run on **every shipped render** (raw section pastes clicked — measured as a 13.8× sample jump at a real boundary), the clustered joint refinement is wired behind `--joint-refine` (it decouples the detuned-808 collisions the per-partial lifter cannot), and loudness parity (`--energy-parity`, `--parity-mode ls|rms`) restores the shipped level, which the scale-invariant correlation referee never enforces. The LPC noise class is reached only with `--noise`, and its gate is calibrated on measurement rather than on the SFM threshold this list implies — whole-spectrum SFM is ~0 on real residuals and can never be the primary trigger, so the zero-crossing rate carries the gate. `docs/res_research.md` § Phase 7 records which claims are live and which are not.
 
-**An LLM may propose the edits; it never decides.** `--provider` selects
-where the hypothesis proposals come from: `numeric` (the default — a
-coordinate refit, no model in the loop), `auto`, `api` (any
-OpenAI-compatible endpoint), or one of ten agent CLIs (`agy`, `opencode`,
-`claude`, `gemini`, `qwen`, `codex`, `crush`, `goose`, `amp`, `ollama`).
-`m2m llm-backends` reports which are installed and actually answer.
+### LLM Hypothesis Proposers with Machine-Checked Receipts
 
-The split matters: the language model returns **candidate edits to
-existing fitted partials** (amplitude, phase, decay, a frequency offset, or
-drop) in a machine-checked JSON shape, and then the ordinary numeric
-refit runs and **the referee scores the result exactly as it scores a
-numeric iteration**. A suggestion that makes the reconstruction worse is
-rolled back by the same arbiter. The CLI backends carry their own
-authentication, so the project needs no API key; `--provider api` is the
-one path that does, and it is also the only one with no tools and no side
-effects, which makes it the better fit for a latency-bounded proposer.
-Every call leaves a receipt in the ledger — backend, exact argv, exit
-code, duration, the raw answer, and every edit that was refused and why.
+**An LLM may propose edits; it never decides.** `--provider` selects where hypothesis proposals originate:
+- `numeric` (the default — continuous coordinate refit, no model in the loop)
+- `auto` (auto-detects first working installed backend)
+- `api` (any OpenAI-compatible HTTP endpoint; reads `OPENAI_API_KEY`)
+- Installed agent CLIs: `agy`, `opencode`, `claude`, `gemini`, `qwen`, `codex`, `crush`, `goose`, `amp`, `ollama`.
+
+Run `m2m llm-backends` (or `python main.py llm-backends --check`) to verify which backends are installed and responsive.
+
+The architectural boundary is absolute: the language model returns **candidate edits to existing fitted partials** (amplitude, phase, decay, frequency offset, or prune) in a machine-checked JSON shape. The numeric refit executes, and **the referee scores the result under the exact same acceptance gate as a numeric iteration**. Any candidate that fails to improve correlation or decrease residual energy is rejected and rolled back. The CLI backends leverage their own local authentication; `--provider api` is stateless and tool-free. Every LLM iteration records an auditable receipt in `res_ledger.json` (backend ID, exact argv, exit code, duration, raw response, and individual rejected edits with failure reasons).
 
 ---
 
 ## The Fidelity Benchmark and the Exact Mode
 
-Every reconstruction is scored on the **fidelity benchmark**
-(`src/fidelity.py`, report via `tools/fidelity_report.py`): *the original
-is 100%, ours is what?* The headline is the mean of four pillars, each
-independently meaningful:
+### The 4-Pillar Fidelity Benchmark
 
-| Pillar | Measures | Catches |
+Every reconstruction is scored on the **fidelity benchmark** (`src/fidelity.py`, report via `tools/fidelity_report.py`): *the original reference is 100%, ours is what?* The overall score is the mean of four orthogonal acoustic pillars:
+
+| Pillar | Metric Formulation | Catches |
 |---|---|---|
-| tone | waveform correlation | shape agreement |
-| spectrum | 10^(−MR-STFT/20) | tonal-vs-textural spectral errors a single window misses |
-| bands | energy-weighted per-band correlation | *where* in the spectrum the error lives |
-| loudness | RMS parity | the too-quiet-render failure correlation is blind to by construction |
+| **Tone** | Waveform Pearson correlation ($\rho$) | Time-domain shape agreement |
+| **Spectrum** | $10^{-\text{MR-STFT}/20}$ | Tonal-vs-textural spectral errors across multiple window scales |
+| **Bands** | Energy-weighted sub-band correlation | Frequency localization of residual error |
+| **Loudness** | RMS energy parity ratio | Gain attenuation/amplification errors correlation is blind to |
 
-Measured results (`data/test_songs/` holds the extremes):
+Measured benchmark results across distinct musical extremes (`data/test_songs/`):
 
-| Song | Fidelity | Note |
+| Musical Material | Fidelity Benchmark | Measured Breakdown & Notes |
 |---|---|---|
-| Pure 12-TET tonal song | **86.0%** | the engine's measured ceiling on perfect material (tone 93.4) |
-| Metre – Lost (mix, stems+parity) | **70.9%** | the engine's home fixture |
-| MONA LISA (Demucs stems, 6 it) | **70.6%** | dense mastered hip-hop, drums corr 0.79 |
-| Pure noise-percussion song | **4.8%** | the information-theoretic floor (tone 0.0 by orthogonality) |
+| Pure 12-TET tonal song | **86.0%** | Measured engine ceiling on ideal harmonic material (Tone 93.4%) |
+| *Metre – Lost.mp3* (full mix, stems + parity) | **70.9%** | Mastered commercial hip-hop mix |
+| *MONA LISA* (Demucs stems, 6 iters) | **70.6%** | Dense mastered trap production; drum stem achieves 0.79 correlation |
+| Pure noise-percussion break | **4.8%** | Information-theoretic floor (Tone 0.0% by sinusoidal orthogonality) |
 
-**The exact mode** (`src/exact_codec.py`) is the ladder's top rung and the
-first of its kind: no published parametric codec ships one. After the
-equations fit the song, the residual `source − render` is FLAC-compressed
-at a chosen bit depth; reconstruction is `render + decoded residual`,
-exact to within `peak / 2^(bits−1)`:
+### The Exact Mode
 
+The **exact mode** (`src/exact_codec.py`) stores what the equations miss, so that nothing is lost:
+
+$$x(t) = \hat{x}_{\text{equations}}(t) + r(t)$$
+
+For any PCM source (a decoded WAV, FLAC or MP3) both signals are taken to the source's own integer grid. The residual is an integer difference, FLAC-compressed, and adding it back returns **the original's own samples**, checked by a CRC. A different render is refused rather than turned into noise. For floating-point sources, or at 8 bits, the error is bounded by $\frac{\text{peak}}{2^{\text{bits}-1}}$ and the payload says it is not lossless.
+
+```bash
+m2m pack -i res_ledger.json --exact original.wav -o song.m2m
+m2m unpack -i song.m2m -o back.wav        # the same samples as original.wav
 ```
-MONA LISA 4 s:  equations only       68.7%  (319 equations, ~6.4 KB = 3.6% of source)
-                equations + residual 99.97%  (exact to 4.7e-05, 16-bit residual FLAC
-                                              = 73% of raw PCM)
-```
 
-The bit depth is a scalable dial (8 → 32 bits): 8-bit residual still
-reconstructs at 96.8%. loudness parity (`--energy-parity
---parity-mode rms`) is applied before the benchmark scores, so the
-shipped audio is the scored audio. `tools/fidelity_report.py` reproduces
-the benchmark for any run directory from disk.
+**It does not beat FLAC.** On all five frozen fixtures equations + residual are 4% to 40% *larger* than plain FLAC of the same audio, because an independent render is mostly unrelated to the source sample by sample. Use it when you want the equations *and* the original in one file. Reproduce with `python tools/size_report.py`; the measured rows are in `data/output/_scoreboard/after/size_report.json`.
 
 ---
 
-## The Note Layer: frequency-native equations
+## Beat Equations: A Song in a Few Kilobytes
 
-Instead of only fitting free frequencies, the note layer
-(`src/note_layer.py`) detects the frequencies and writes the equations
-*from* them:
+```bash
+m2m beat -i song.mp3 -o out/beat --quality normal   # writes song.m2m, song.html, a WAV, the equations and a report
+m2m unpack -i out/beat/song.m2m       # turns the .m2m back into sound
+m2m serve                             # then open http://127.0.0.1:8765/beat and drop a song on the page
+python tools/build_beat_page.py out/beat/*.m2m -o out/beat/songs.html   # all your songs on one web page
+```
 
-- **Beat pairs** — two fitted partials within ~60 cents with overlapping
-  support are one musical object (a detuned unison): the ledger records
-  their carrier, the beat rate `|f1 − f2|`, both decays, and the 12-TET
-  snap of the carrier. The beat is one of the most salient features of a
-  mix's low end, and the magnitude spectrum is nearly blind to it.
-- **12-TET snapping** — a carrier within a quarter tone of a note is
-  snappable (`f = 440·2^((n−69)/12)`); the residual detune stays data.
-  Snap the carrier, never the layers (detune is the percept).
-- **Sub-bass note events** — the 808 is segmented into discrete notes
-  with their measured attack drop (MONA LISA: 43.2 → 42.3 Hz, ~35 cents
-  over 250 ms), replacing smeared multi-octave glide trajectories.
+The song is cut on its own beat grid and every sixteenth note becomes one decaying equation, the form the "math remix" reels use:
 
-Every run's ledger carries `note_layer` (analysis only — the render is
-untouched). Design, measurements, and the literature verdict:
-[docs/NOTE_LAYER.md](docs/NOTE_LAYER.md).
+$$y(t) = A\left(\tfrac{E}{A}\right)^{u}\sin\!\left(2\pi\left(f_0u + \tfrac{f_1-f_0}{2}u^2\right)+\varphi\right) + \sum_{\text{bands}} A_b\left(\tfrac{E_b}{A_b}\right)^{u}\big(\text{tones}_b(t) + \text{hiss}_b(t)\big)$$
+
+Measured on the finished files by `src/beat_match.py`, which listens to both sounds and shares no code with the extractor:
+
+| Song | Length | The file | As equations | Hits kept | Held bass in tune | Bass waveform | Drop: song / equations |
+|---|---|---|---|---|---|---|---|
+| *Metre – Lost*, whole song | 7:49 | 18.8 MB | 50.4 KB | 91.8% | 99.9%, 4.0 cents | 0.98 | 271.00 s / 271.02 s |
+| *MONA LISA*, whole song | 2:17 | 16.4 MB | 24.9 KB | 91.5% | 98.2%, 11.8 cents | 0.97 | 4.02 s / 4.10 s |
+| The "math remix" reel, from 0:20 | 0:15 | part of a video | 2,671 bytes | 68.5% | 99.3%, 10.5 cents | 0.95 | 7.82 s / 7.82 s |
+
+`song.html` is a complete player with the song inside: it opens with a double-click, needs no server, and draws the equation while it plays. Its decoder produces the same samples as the Python renderer (`tests/test_beat_player_parity.py`). It also carries songs that were *written* as equations, among them the reel's drop with every sound an equation, 545 bytes.
+
+**What it is not:** a copy of the recording. A voice on its own scores 34 on the fidelity benchmark, against 56 for the RES engine. How it works, the file format, the full comparison and the open problems: [docs/BEAT_EQUATIONS.md](docs/BEAT_EQUATIONS.md).
 
 ---
 
-## Handing this project to an AI agent
+## The Note Layer: Frequency-Native Equations
 
-**Start with `AGENTS.md`** (repo root) — the standard entry point that
-Codex, Cursor, Gemini CLI and friends auto-load: commands, the five
-conventions that will bite (provenance, analyser/renderer parity, the
-partial schema, flag-gating, defect-pinning), and the architecture map.
-`GLOSSARY.md` carries the domain vocabulary.
+Rather than treating frequencies purely as unconstrained floating-point numbers, the note layer (`src/note_layer.py`) extracts musical structures and writes equations natively:
 
-`docs/AGENT_PROMPT_PHYSICS_ARCHITECTURE.md` is a long, self-contained
-prompt for an agent that should improve the physics or the architecture of
-this engine. It states the measured numbers with their provenance, the
-rules that keep a published number defensible, the history of the
-project's one great bug, and a ranked menu of the changes the evidence
-actually points at.
+- **Detuned Beat Pairs:** Identifies partial pairs within $\le 60\text{ cents}$ ($|f_1 - f_2| \le 15\text{ Hz}$) with overlapping temporal support. The ledger records their carrier frequency, beat rate $|f_1 - f_2|$, individual damping curves, and 12-TET carrier pitch. Detuned unisons are fundamental to bass punch and analog synth warmth.
+- **12-TET Pitch Snapping:** Carriers within a quarter-tone ($\le 25\text{ cents}$) of standard Western 12-tone equal temperament are snapped to analytical note frequencies ($f = 440 \cdot 2^{(n-69)/12}$), storing residual microtonal detuning explicitly.
+- **Sub-Bass 808 Note Events:** Segmented into discrete musical note events capturing real physical attack pitch drops (e.g., $43.2 \to 42.3\text{ Hz}$, $\sim 35\text{ cents}$ drop over 250 ms in *MONA LISA*), replacing fragmented multi-octave trajectory slices with coherent note envelopes.
 
-To use it: attach **`PROJECT_BUNDLE.md`** — one file containing ten
-repository files in reading order, with a navigation header — and paste the
-prompt. The agent needs nothing else to start. `PROJECT_BUNDLE.zip` holds
-the same files separately, and `tools/build_project_bundle.py` regenerates
-both so the bundle cannot drift from the source it quotes.
-
-The bundle is also published with each release, so it can be downloaded
-instead of built.
+Every run records `note_layer` metadata directly in `res_ledger.json` without altering resynthesis math. Full documentation: [docs/NOTE_LAYER.md](docs/NOTE_LAYER.md).
 
 ---
 
-## Quickstart Guide
+## Handing This Project to an AI Agent
 
-> **New here?** See **[INSTALL.md](INSTALL.md)** — it covers what a CLI is, how to
-> install (venv, `pip install -e .`, optional extras) and how to run the app
-> and the CLI. Everything there was verified from a clean virtualenv.
+**Start with `AGENTS.md`** in the repository root — the authoritative entry point loaded by AI coding environments (Codex, Claude, Cursor, Gemini CLI). It documents:
+- The 5 inviolable conventions: measured numbers require committed ledgers, analyser/renderer replica parity ($<10^{-11}\text{ rad}$), rigid partial schema adherence, flag-gated physics defaults, and defect-driven regression testing.
+- The repository hot-spot map and execution commands.
+- `GLOSSARY.md` contains the official domain vocabulary.
 
-### 1. Interactive Web Studio
-
-Launch the Streamlit interface:
+For architecture and physics tasks, consult `docs/AGENT_PROMPT_PHYSICS_ARCHITECTURE.md` and generate a fresh context bundle:
 
 ```bash
-.venv\Scripts\python.exe -m streamlit run app.py
+python tools/build_project_bundle.py
 ```
 
-Then open <http://localhost:8501>.
+This generates `PROJECT_BUNDLE.md` and `PROJECT_BUNDLE.zip` containing all critical engine sources in dependency order.
 
-### 2. Browser extension (capture any tab → equations)
+## Installation and Environment Setup
 
-Run the engine's local API, then load the unpacked extension — it records
-the audio of whatever tab is playing (or takes an uploaded file), shows
-the fidelity/correlation result, plays the recreation and downloads the
-equation sheet as `.txt`:
+### Prerequisites
+- **Python:** Python **3.10, 3.11, or 3.12** is required (verified in CI across Ubuntu, macOS, and Windows).
+- **Node.js:** Node.js v18+ (tested on v25) is required if running browser extension encoding self-tests (`node extension/selftest.cjs`).
+- **FFmpeg:** Optional but recommended for decoding non-standard audio containers and video formats (`.mp4`, `.m4a`, `.aac`).
+- **Libsndfile:** Pre-bundled with `soundfile>=0.12.0` on Windows and macOS. On minimal Linux distributions (e.g. Debian/Ubuntu headless):
+  ```bash
+  sudo apt-get update && sudo apt-get install -y libsndfile1 ffmpeg
+  ```
+
+### Virtual Environment Setup
+
+Always install inside an isolated virtual environment:
+
+- **Windows (PowerShell / Command Prompt):**
+  ```powershell
+  python -m venv .venv
+  .venv\Scripts\activate
+  ```
+
+- **Linux / macOS (Bash / Zsh):**
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  ```
+
+### Tiered Package Installation
+
+Install in editable mode (`-e`) to register the unified `m2m` console script:
 
 ```bash
-.venv\Scripts\python.exe main.py serve     # local API on 127.0.0.1:8765
+# 1. Core Engine (DSP analysis, SMS synthesis, Web Studio, API Server, Formula Bank)
+pip install -e .
+
+# 2. Core + Development & Testing Suite (pytest)
+pip install -e ".[dev]"
+
+# 3. Core + Deep Learning Stem Separation (Demucs, PyTorch, TorchAudio ~200 MB)
+pip install -e ".[separators]"
+
+# 4. Core + Spotify Basic-Pitch Note Extraction (falls back to pYIN without it)
+pip install -e ".[notes]"
+
+# 5. Full Stack (Production Engine + Demucs + Basic-Pitch + Pytest)
+pip install -e ".[separators,notes,dev]"
 ```
 
-Load `extension/` via `chrome://extensions` → Developer mode → Load
-unpacked. Details and the roadmap: **[extension/README.md](extension/README.md)**,
-**[docs/EXTENSION_ROADMAP.md](docs/EXTENSION_ROADMAP.md)**.
+*Alternative:* You can also install core dependencies via `pip install -r requirements.txt`.
 
-The app has two tabs, both of which are the product itself rather than a toolbox:
+### Unified Command Execution (python main.py and m2m)
 
-- **RES: Song → Equations → Replay** — upload any audio file, run the iterative equation synthesis loop, and compare Original vs Recreated vs Residual. The right-hand panel streams the run stage by stage (prepare → evidence → loop → package) with live correlation, SNR and LSD, so a multi-minute run is never a black box. The per-section equations are browsable in a dropdown, and the whole song plays back in the page.
-- **Benchmarks: sample tests** — the frozen-fixture harness (§ *Sample tests and provenance* below). Press **Run sample test** to start a label in the background; the recorded labels, their correlations and the verification verdict are all rendered in the page.
-
-### 2. Sample tests and provenance
-
-A **label** is one named run of the engine over the frozen fixture set; a **row** is one fixture inside it. Both live in `data/output/scoreboard.json` next to the ledger that produced them, so every published number is a pointer to a file rather than a claim.
-
-Run the harness from the browser (**Benchmarks** tab), or from the command line:
+Installing with `pip install -e .` registers the `m2m` console entry point defined in `pyproject.toml` (`[project.scripts] m2m = "main:main"`). The following invocations are completely interchangeable across all operational platforms:
 
 ```bash
-.venv\Scripts\python.exe tools\bottleneck_scoreboard.py --label after
-.venv\Scripts\python.exe tools\verify_scoreboard.py
+# Standard Python invocation
+python main.py <subcommand> [flags]
+
+# Console script invocation
+m2m <subcommand> [flags]
 ```
 
-The verifier returns two verdicts that are deliberately not conflated:
+---
 
-| verdict | meaning |
-|---|---|
-| **consistent** | the row's numbers agree with the ledger it names (catches a stale ledger match under the same label) |
-| **improved** | the run beat its own initial render: `best >= initial_correlation`, and `best` is exactly the best accepted iteration |
+## Multi-Interface Operational Usage Guide
 
-The second is the load-bearing one. A baseline whose gate could never fire records `best` *below* `initial` and matches no iteration at all — consistent with its own ledger, yet a shipped regression. A label may declare itself a captured regression via `expect_improvement` in `scoreboard.json`, so the baseline is reported without failing the tool, while **any other label that stops improving fails it**.
+M2M provides four distinct production interfaces designed for musicians, researchers, and automated pipelines:
 
-Four labels ship, and all four are re-runnable from the tree:
+1. **CLI Reference & Execution Examples** — High-throughput batch processing, parameter exploration, and automated headless runs.
+2. **Interactive Web Studio (`app.py`)** — Streamlit dual-tab DAW for visual equation decomposition, live progress streaming, and benchmark evaluation.
+3. **Local API Server (`src/res_server.py`)** — Lightweight, zero-dependency REST HTTP server enabling programmatic and external client access.
+4. **Browser Extension (`extension/`)** — Chromium Manifest V3 thin client capturing tab audio or uploaded media directly into editable equations.
 
-| label | provenance | mix_lost |
-|---|---|---|
-| `baseline_head` | the release commit re-run in-tree | 0.008146 |
-| `bisected_d2` | the current tree minus the class-C gate hunk | 0.817686 |
-| `after` | the current tree | 0.851825 |
-| `baseline` | the older captured baseline, kept for reference | 0.008146 |
+---
 
-> **What the fix actually was.** The release's score collapsed because the SMS
-> analyser projects every partial against its *analysis window's* time axis
-> while the RES renderer draws it on the *section's* axis. When those origins
-> disagree, every partial is rotated by `2*pi*f*(origin difference)` — hundreds
-> of full cycles — so the reconstruction was uncorrelated even though every
-> partial was individually correct. `src/res_evidence.py::_rephase_to_section`
-> re-references the phase once, at build time.
->
-> That is the whole of the +0.8437 recovery. The class-C acceptance gate
-> accounts for **+0.0341** of it (and is **negative** on `stem_drums`), so the
-> gate was never the main problem.
+### 1. CLI Reference & Execution Examples
 
-### 3. CLI Execution Examples
+#### Command Execution Examples
 
-Execute the RES synthesis loop on an audio file:
+- **Quick 15-second Reverse Engineering:**
+  ```bash
+  m2m res -i input_track.wav -o data/output/res_run -d 15.0 --iterations 3
+  ```
+
+- **Full-Fidelity Production Run (Demucs Stems, Noise Classes, Loudness Parity):**
+  ```bash
+  m2m res -i song.mp3 -o data/output/res_run -d 10.0 --preset full-stems
+  python tools/fidelity_report.py data/output/res_run
+  ```
+
+- **Run with Specific Physics Overrides:**
+  ```bash
+  m2m res -i audio.wav -o data/output/res_run --iterations 6 \
+      --noise --spectral-lane --joint-refine --energy-parity --parity-mode rms
+  ```
+
+- **Symbolic Regression Equation Hunting:**
+  ```bash
+  m2m discover-equations -i acoustic_sample.wav -o data/output/equations.json --max-terms 4
+  ```
+
+- **Resynthesize Audio from Equations:**
+  ```bash
+  m2m synthesize -i data/output/equations.json -o data/output/rendered.wav --normalize
+  ```
+
+#### Flagship RES Subcommand (34 Flags)
+
+The `res` subcommand (`main.py res` / `m2m res`) provides 34 fine-grained flags controlling evidence extraction, hypothesis tournament rules, referee thresholds, and refiners:
+
+| Flag | Argument Type | Default Value | Description |
+|---|---|---|---|
+| `--input`, `-i` | `str` | *Required* | Path to input audio file (`.wav`, `.mp3`, `.ogg`, `.flac`, `.m4a`) |
+| `--output-dir`, `-o` | `str` | `data/output/res` | Target directory for generated audio, ledgers, and equation sheets |
+| `--duration`, `-d` | `float` | `20.0` | Maximum seconds of input audio to analyze |
+| `--sr` | `int` | `22050` | Analysis and synthesis sampling rate in Hz |
+| `--threshold` | `float` | `0.01` | Relative peak detection threshold in evidence stage |
+| `--max-tracks` | `int` | `400` | Maximum concurrent sinusoidal frequency tracks tracked in evidence |
+| `--window`, `-w` | `float` | `2.5` | Section window duration in seconds (`0` analyzes entire duration as one section) |
+| `--iterations` | `int` | `None` (resolves to 6) | Maximum number of RES loop refinement iterations |
+| `--preset` | `str` | `None` (uses `standard`) | Preset selection: `fast`, `standard`, `full`, `full-stems` |
+| `--auto-iterations` | `store_true` | `False` | Executes `--iterations` as probe, measures gain trajectory, extends to optimal budget |
+| `--stop-on-no-improvement`| `store_true` | `False` | Halts loop immediately on first iteration failing to beat overfit margin |
+| `--min-gain` | `float` | `0.0` | Halts loop when correlation improvement drops below this threshold |
+| `--no-bank` | `store_true` | `False` | Disables Class B-E hypothesis bank; executes greedy Class A coordinate lifter only |
+| `--spectral-lane` | `bool` flag | `None` (preset gated) | Accepts stochastic bursts on Log-Spectral Distance (LSD) improvement |
+| `--mrstft-lane` | `bool` flag | `None` (preset gated) | Evaluates iteration acceptance on Multi-Resolution STFT spectral distance |
+| `--polish` | `bool` flag | `None` (preset gated) | Refines continuous exponential decay rates around discrete grid points |
+| `--k-hits` | `int` | `12` | Maximum percussive modal hit hypotheses nominated per section |
+| `--k-notes` | `int` | `2` | Maximum harmonic note hypotheses nominated per section |
+| `--energy-parity` | `bool` flag | `None` (preset gated) | Refits output gain per section to match input reference energy |
+| `--parity-mode` | `choice` | `None` (`ls` or `rms`)| With `--energy-parity`: `ls` (least-squares optimal) or `rms` (loudness parity) |
+| `--joint-refine` | `bool` flag | `None` (preset gated) | Jointly refits collision clusters $\le 10\text{ Hz}$ via Trust-Region Reflective least-squares |
+| `--noise` | `bool` flag | `None` (preset gated) | Enables Class E LPC formant autoregressive noise modeling |
+| `--target-corr` | `float` | `0.98` | Early stopping target correlation |
+| `--provider` | `str` | `numeric` | Hypothesis edit provider: `numeric`, `auto`, `api`, or CLI (`claude`, `gemini`, etc.) |
+| `--llm-model` | `str` | `""` | Model identifier passed to external LLM provider |
+| `--llm-cmd` | `str` | `""` | Custom command template containing `{prompt_file}` |
+| `--llm-timeout` | `float` | `300.0` | Maximum seconds before LLM subprocess tree is terminated |
+| `--llm-extra-args` | `str` | `""` | Extra CLI flags passed to the LLM agent binary |
+| `--llm-base-url` | `str` | `https://api.openai.com/v1` | Base URL for `--provider api` |
+| `--llm-api-key` | `str` | `""` (reads `$OPENAI_API_KEY`) | Authentication key for `--provider api` |
+| `--json` | `store_true` | `False` | Emits final run summary and metrics as machine-readable JSON |
+| `--spectral-fill` | `float` | `0.0` | Injects deterministic shaped residual noise ($0.0\text{ to }1.0$) |
+| `--spectral-seed` | `int` | `0` | PRNG seed for deterministic spectral fill |
+| `--stems` | `str` (optional) | `None` (`auto` if passed) | Stem separation: `auto`, `native`, `demucs`, or directory path containing stems |
+
+#### The 4-Preset Registry
+
+The preset registry (`src/res_presets.py`) provides standardized configurations shared across the CLI, Web Studio, API server, and browser extension:
+
+| Preset Name | Target Use Case | Iterations | Noise (`--noise`) | Spectral Lane | Parity Mode | Polish | MR-STFT Lane | Joint Refine | Stem Mode |
+|---|---|---|---|---|---|---|---|---|---|
+| `fast` | Rapid test & draft preview | 2 | Disabled | Disabled | `ls` | Disabled | Disabled | Disabled | `none` |
+| **`standard`** *(default)* | Balanced fidelity & speed | 6 | **Enabled** | **Enabled** | `rms` | Disabled | Disabled | Disabled | `none` |
+| `full` | High-fidelity master | 8 | **Enabled** | **Enabled** | `rms` | **Enabled**| **Enabled** | **Enabled** | `none` |
+| `full-stems` | Maximum fidelity isolation | 6 | **Enabled** | **Enabled** | `rms` | **Enabled**| **Enabled** | **Enabled** | `auto` |
+
+**Precedence & Override Rules:**
+1. Explicit CLI flags always take highest precedence (e.g. `--iterations 4 --preset standard` executes 4 iterations).
+2. Preset values override engine defaults.
+3. If no preset or flags are specified, `standard` is resolved.
+
+#### Complete 24-Subcommand Summary Table
+
+`main.py` exposes 24 purpose-built DSP and research subcommands:
+
+| Subcommand | Description | Primary Inputs & Outputs | Key CLI Options |
+|---|---|---|---|
+| `res` | Flagship iterative equation reverse engineering loop | Audio In $\to$ Reconstructed WAV, residual WAV, equations JSON | `--preset`, `--stems`, `--iterations`, `--noise` |
+| `beat` | Turns a song into beat equations: its tempo, hits, pitches and drop | Any audio or video $\to$ `.m2m`, player page, WAV, equations, report | `--start`, `--duration`, `--quality`, `--bpm` |
+| `pack` | Packs a Math-DAW project or a RES ledger into one playable file | JSON $\to$ `.m2m` | `--exact ORIGINAL` |
+| `unpack` | Turns an `.m2m` file back into sound | `.m2m` $\to$ WAV | `--output`, `--subtype` |
+| `serve` | Runs local HTTP REST API server for extension and clients | HTTP requests $\to$ JSON metrics, audio, equation text | `--host` (127.0.0.1), `--port` (8765) |
+| `res-recommend` | Extrapolates iteration gain decay and recommends iteration budget | `res_ledger.json` $\to$ Recommended iteration count | `--ledger`, `--min-gain`, `--max-iterations` |
+| `llm-backends` | Probes and validates installed LLM hypothesis providers | Environment check $\to$ Table of available backends | `--check` (dispatches verification prompt) |
+| `synthesize` | Reconstructs audio from mathematical equation definitions | Equations JSON $\to$ Rendered master WAV | `--input`, `--output`, `--duration`, `--normalize` |
+| `analyze` | Extracts sinusoidal frequency tracks using STFT peak tracking | Audio WAV $\to$ Equations JSON | `--n_fft`, `--hop_length`, `--threshold`, `--no-projection` |
+| `verify` | Evaluates acoustic error metrics between original and reconstructed audio | Original WAV + Reconstructed WAV $\to$ Metric report | `--save-residual`, `--report-json`, `--dashboard` |
+| `refine` | Executes closed-loop iterative residual minimization | Input audio $\to$ Refined equation JSON + rendered WAV | `--max-iterations`, `--target-snr` |
+| `visualize` | Generates inspection plots (waveform, spectrogram, FFT spectra) | Audio WAV $\to$ PNG plot figures | `--input`, `--output-dir` |
+| `extract-notes` | Detects musical notes and pitch events using pYIN tracking | Audio WAV $\to$ Note events JSON | `--input`, `--output` |
+| `benchmark` | Generates ground-truth analytical test signals (chords, sweeps) | Ground truth equations $\to$ Synthetic test WAVs | `--type` (`chord`, `melody`, `all`), `--duration` |
+| `tone-id` | Identifies musical tones with Shazam-style landmark fingerprints | Audio WAV $\to$ Tone identification report JSON | `--segment`, `--sr` |
+| `tone-remake` | Reconstructs song from dominant detected tones | Audio WAV $\to$ Multi-tone project + rendered WAV | `--duration`, `--no-refine` |
+| `sms-remake` | Classic Sinusoidal Modeling Synthesis (sines + noise) decomposition | Audio WAV $\to$ Deterministic sines + noise WAVs | `--threshold`, `--max-tracks`, `--no-noise` |
+| `math-daw` | Renders Multi-Track Math-DAW project JSON to master audio | Project JSON $\to$ Rendered WAV + optional spectrogram | `--bpm`, `--duration`, `--plot`, `--spectrogram` |
+| `math-daw-demo` | Generates built-in multi-track mathematical demo compositions | Code generators $\to$ Suite of rendered demo WAVs | `--output-dir` |
+| `fit-formula` | Optimizes parameters for single acoustic formula from library | Segment WAV $\to$ Fitted WAV + parameter JSON | `--f0`, `--output-wav` |
+| `discover-equations` | Symbolic regression Pareto front search over formula dictionary | Audio WAV $\to$ Equations JSON (MSE vs AST complexity) | `--max-terms`, `--f0`, `--duration` |
+| `recreate-song` | Rebuilds a song from its own measured beat, with a comparison plot | Song audio $\to$ `.m2m`, player page, WAV, plot | `--duration`, `--sr` |
+| `viral-phonk` | Generates animated mathematical phonk walkthrough reel | Code generator $\to$ Master demo audio and animations | `--bpm`, `--duration`, `--sr` |
+| `run-all` | Executes full end-to-end benchmark and validation pipeline | System validation $\to$ Verification status report | Runs full test harness across signals |
+
+---
+
+### 2. Interactive Web Studio (app.py)
+
+The web studio is an interactive, browser-based digital audio workstation implemented in Streamlit:
 
 ```bash
-python main.py res -i input_track.wav -o data/output/res_run --duration 15.0 --iterations 3
+# Launch the web application
+streamlit run app.py
+```
+Open your browser at `http://localhost:8501`. The interface features a custom dark acoustic theme (`#07090e`, `#ff007f`, `#66fcf1`) and provides two primary tabs:
+
+#### Tab 1: "RES: Song -> Equations -> Replay"
+- **Interactive Controls (Left Panel):**
+  - Audio file uploader supporting `.wav`, `.mp3`, `.ogg`, `.flac`, `.m4a`.
+  - Built-in demo button (`_DemoClip`) loading a 15-second vocal stem (`data/output/_fixtures/stem_vocals.wav`).
+  - Preset selectbox: Fast (6s, 2 iters), Balanced (8s, 4 iters), Quality (15s, 6 iters).
+  - Duration slider (4.0s to 30.0s) and iterations slider (1 to 6).
+  - Stem separation selector (`none`, `auto`, `demucs`) with live Demucs status detection.
+  - Toggles for hypothesis tournament, LPC noise model, spectral acceptance lane, and loudness parity (`rms` vs `ls`).
+  - Dynamic wall-clock runtime estimator.
+- **Real-Time Progress Streaming (Right Panel):**
+  - Powered by `@st.fragment(run_every=1.0)` to update UI every second while asynchronous worker threads execute.
+  - Live stage table tracking progress percentage and elapsed seconds across 4 stages: `prepare` $\to$ `evidence` $\to$ `loop` $\to$ `package`.
+  - Live metric cards for correlation, SNR (dB), and Log-Spectral Distance (LSD dB), coupled with real-time iteration convergence line charts.
+- **Results & Inspection:**
+  - **4-Pillar Headline Banner:** Displays overall fidelity percentage ("Ours = X.X% of original") with distance percentage and pillar breakdown (tone %, spectrum %, bands %, loudness %).
+  - **3-Tab Audio Player (Original vs Recreated vs Residual):** Implemented using base64-encoded data URIs inside HTML5 `<audio>` tags to bypass Chromium's HTTP 204 Range request playback truncation bug.
+  - **Equation Inspector:** Dropdown equation explorer per section, full equation text display, and download button.
+  - **Stem Solo Players:** Independent audio players and correlation meters for Bass, Drums, Vocals, and Other stems when separated.
+  - **Download Artifacts:** One-click downloads for `res_recreation.wav` and `res_ledger.json`.
+
+#### Tab 2: "Benchmarks: sample tests"
+- Drives frozen fixture benchmarks across 5 evaluation targets: the 4 discrete stem WAV files in `data/output/_fixtures/` (`stem_vocals.wav`, `stem_bass.wav`, `stem_drums.wav`, `stem_other.wav`) and the full-mix target `mix_lost` (dynamically loaded and reconstructed by the test runner from root source audio `Metre - Lost.mp3`, rather than stored as a static fixture WAV).
+- Select fixture subsets, duration, iteration limits, and record custom label names (e.g. `after`).
+- Spawns background worker thread updating progress bars in real-time.
+- Displays committed scoreboard historical runs (`data/output/scoreboard.json`).
+- Automatically executes scoreboard provenance verification (`src.scoreboard.verify()`) and renders CLI reproduction commands.
+
+---
+
+### 3. Local API Server (src/res_server.py)
+
+M2M includes a local HTTP REST API server allowing external clients (including the browser extension) to submit audio and receive equations:
+
+```bash
+# Start local API server on default 127.0.0.1:8765
+m2m serve
+
+# Bind custom host and port
+m2m serve --host 0.0.0.0 --port 9000
 ```
 
-Full-fidelity run: real Demucs stems, the stochastic noise classes, the
-spectral lane, joint collision refinement, and loudness parity — then
-score it on the original = 100% benchmark:
+#### Architectural Security & Concurrency Guarantees
+- **Zero External Dependencies:** Built entirely with Python standard library `http.server.ThreadingHTTPServer` and `BaseHTTPRequestHandler`.
+- **Localhost Binding:** Binds `127.0.0.1` by default to prevent unauthorized network access.
+- **Single-Job Concurrency Lock:** Audio reverse engineering is CPU-intensive. The server enforces strictly one job at a time via `JOB_LOCK = threading.Lock()`. If an incoming request arrives while a job is running, the server immediately returns **HTTP 409 Conflict** with header `Retry-After: 30` and body `{"ok": false, "error": "engine busy - one job at a time"}`.
+- **Payload Size Cap:** Requests are strictly capped at 40 MB (`MAX_BODY_BYTES = 40 * 1024 * 1024`), or 110 MB for `/api/beat`, which takes whole songs in stereo. Payloads exceeding this limit return **HTTP 413 Payload Too Large**.
+- **WAV Validation:** Validates RIFF/WAVE header magic bytes; non-WAV bodies return **HTTP 400 Bad Request**.
 
-```bash
-python main.py res -i song.mp3 -o data/output/res_run -d 10 --iterations 6 \
-    --stems demucs --noise --spectral-lane --joint-refine \
-    --energy-parity --parity-mode rms
-python tools/fidelity_report.py data/output/res_run
+#### REST API Endpoints Contract
+
+| Endpoint | Method | Payload / Parameters | Response Status | Description |
+|---|---|---|---|---|
+| `/api/health` | `GET` | None | `200 OK` | Liveness health check. Returns `{"ok": true, "engine": "m2m-res"}` |
+| `/api/presets`| `GET` | None | `200 OK` | Serves public preset registry: `{"ok": true, "default": "standard", "presets": {...}}` |
+| `/beat` | `GET` | None | `200 OK` | The beat-equation player (`site/beat.html`) |
+| `/api/beat` | `POST` | Body: WAV, any rate, mono or stereo.<br>Query params: `name`, `quality` (best/good/small, or tiny/normal/high) | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | The song as beat equations: base64 `.m2m`, tempo, drop and the match report |
+| `/api/recreate`| `POST` | Body: Mono 22.05 kHz PCM16 WAV.<br>Query params: `preset`, `duration`, `audio` (1/0), flag overrides | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | Runs RES loop on uploaded WAV. Returns metrics, 4 pillars, equation text, and base64-encoded audio WAV |
+
+---
+
+### 4. Browser Extension (extension/)
+
+The browser extension (`extension/`) is a Manifest V3 thin-client that brings the equation engine into Chromium browsers (Chrome, Brave, Edge).
+
+```
+extension/
+├── manifest.json       # Manifest V3 configuration (tabCapture, storage, host permissions)
+├── popup.html          # Extension UI popup structure
+├── popup.js            # Capture orchestration, resampling, and API server client
+├── popup.css           # Styling matching Web Studio dark acoustic theme
+├── wav.js              # In-browser PCM16 WAV encoder & Web Audio resampler
+├── selftest.cjs        # Node.js self-test verifying bit-exact WAV serialization
+└── README.md           # Extension installation and operational documentation
 ```
 
-Reconstruct a track into Multi-Track Math-DAW equations:
+#### Installation (Chromium Unpacked)
+1. Open Google Chrome, Brave, or Microsoft Edge.
+2. Navigate to `chrome://extensions` (or `edge://extensions`).
+3. Toggle **Developer mode** on (top-right switch).
+4. Click **Load unpacked** (top-left button).
+5. Select the `extension/` directory inside this repository.
+
+#### Audio Ingestion Workflows
+1. **File Upload Mode:** Click "Upload File" to select any local audio or video file. The browser decodes audio via Web Audio API `AudioContext.decodeAudioData()`, resamples to mono 22.05 kHz using `OfflineAudioContext`, and serializes a standard PCM16 WAV payload using `wav.js`.
+2. **Tab Audio Capture Mode:** Click "Record Tab". Uses `chrome.tabCapture.capture({audio: true, video: false})` to tap into the active tab's audio stream. Audio is recorded via `MediaRecorder` with an active countdown timer, decoded to mono 22.05 kHz PCM16 WAV, and POSTed to `/api/recreate`.
+
+#### Operational Constraints & Features
+- **Local Processing:** Audio never leaves your computer; all analysis is processed locally via `127.0.0.1:8765`.
+- **Server Health Indicator:** Real-time indicator dot shows green ("engine online") or red ("offline — run: m2m serve").
+- **Popup Persistence:** In Chromium Manifest V3, the popup window must remain open while recording and processing. Clicking outside the popup closes the execution context and aborts active fetches.
+- **Results View:** Displays 4-pillar visual bars (Tone, Spectrum, Bands, Loudness), correlation score, equation count, an embedded audio player, and a "Download equations .txt" button.
+
+---
+
+## Testing and Verification Guide
+
+### Full Pytest Suite Execution
+
+The repository contains a comprehensive automated test suite consisting of **725 tests across 90 test files**:
 
 ```bash
-python main.py recreate-song -i input_track.wav -o data/output/recreation --duration 16.0
-```
+# Run complete test suite (quiet mode)
+pytest tests/ -q
 
-Fit the optimal mathematical formula from the acoustic bank:
-
-```bash
-python main.py fit-formula -i segment.wav -o data/output/fitted_segment.wav
-```
-
-Discover competing equations and Pareto trade-offs:
-
-```bash
-python main.py discover-equations -i audio.wav -o data/output/equations.json
-```
-
-Synthesize audio directly from an equation JSON project:
-
-```bash
-python main.py synthesize -i equations.json -o data/output/rendered.wav
-```
-
-### 4. Running Unit Tests
-
-Run the complete automated test suite (covering analysis, synthesis, formula banks, and tracking):
-
-```bash
+# Run with verbose output
 pytest tests/ -v
+
+# Run a specific test subsystem
+pytest tests/test_res_loop.py tests/test_res_bank.py -v
 ```
 
-Or using Python's standard unittest runner:
+> **Deprecation Notice for `unittest discover`:**  
+> Do **NOT** use `python -m unittest discover tests`. Standard `unittest` only discovers tests defined in classes inheriting from `unittest.TestCase`. Out of 90 test files, 68 files are written using modern functional pytest conventions (`def test_*`). Running `unittest discover` silently skips 537 tests (~73% of the test suite), giving false confidence. Always use `pytest`.
+
+### The 10 Architectural Test Domains (All 89 Test Files)
+
+The entire test suite is categorized into 10 architectural domains:
+
+| Architectural Domain | Test Module Files | Invariants & System Behaviors Verified |
+|---|---|---|
+| **1. RES Engine Loop & Convergence** | `test_res_loop.py`<br>`test_res_loop_fastpath.py`<br>`test_res_loop_glide_lifter.py`<br>`test_res_iterations.py`<br>`test_res_early_stopping_parallel.py`<br>`test_res_speed_and_incremental.py`<br>`test_res_time_alignment.py`<br>`test_res_ola_boundary.py`<br>`test_res_transient_ola.py`<br>`test_res_phase5_stabilization.py`<br>`test_res_pool_guard.py` | Iterative equation synthesis loop convergence; coordinate lifter updates; process pool worker guards; sub-sample time alignment; early-stopping heuristics; Overlap-Add (OLA) smoothstep boundary stitching; Phase 5 stabilization (smooth Hann crossfades, LPC noise gating, 2.0 Hz refinement damping). |
+| **2. Hypothesis Bank & Physics Models** | `test_res_bank.py`<br>`test_res_bank_accepts_burst.py`<br>`test_res_bank_noise.py`<br>`test_res_lpc_noise.py`<br>`test_noise_envelope.py`<br>`test_res_percussive.py`<br>`test_res_whistle_suppression.py`<br>`test_res_attack_phase.py`<br>`test_res_instantaneous_phase.py` | Class B harmonic strings; Class C++ stochastic noise; Class D modal burst percussives; Class E broadband exciter strikes; LPC formant noise; anti-birdie / parasitic whistle suppression; Hilbert instantaneous phase. |
+| **3. Referee, Gating & Metric Lanes** | `test_res_spectral_lane.py`<br>`test_res_mrstft_lane.py`<br>`test_res_lane_floor.py`<br>`test_res_metric_honesty.py`<br>`test_eval_metrics.py`<br>`test_fidelity.py`<br>`test_exact_codec.py` | Spectral magnitude acceptance lane; Multi-Resolution STFT (MR-STFT) referee; 4-pillar fidelity benchmark (tone, spectrum, bands, loudness; original = 100%); exact mode (equations + residual = the source's own samples). |
+| **4. Refinement, Lifter & Invariants** | `test_res_replica.py`<br>`test_res_phase_origin.py`<br>`test_res_polish.py`<br>`test_res_joint_refinement.py`<br>`test_res_clustered_refinement.py`<br>`test_joint_refine_wiring.py`<br>`test_res_joint_freq_refine.py`<br>`test_res_energy_parity.py`<br>`test_res_render_slicing.py`<br>`test_res_trajectory_defects.py` | Non-tautological replica parity (analyser vs renderer agreement < 1e-11 rad); origin rephasing (`_rephase_to_section`); polish continuous decay refiner; clustered TRF joint optimization (<10 Hz collisions); RMS/LS loudness parity; pinned defects D9–D12. |
+| **5. Evidence & Separation** | `test_res_evidence_hpss_beat.py`<br>`test_res_multi_resolution.py`<br>`test_res_band_quota.py`<br>`test_res_track_band_selection.py`<br>`test_res_phase6_stems.py`<br>`test_res_stem_partition.py`<br>`test_res_web_stems.py` | Beat-aware sectioning; CQT + reassigned STFT evidence; band-reserved peak quotas preventing high-frequency starvation (-13 dB deficit guard); tri-mode stem separation (auto, demucs, dir) & 4-stem partition. |
+| **6. Formula Architecture & Symbolic Engine** | `test_partial_schema.py`<br>`test_formula_bank.py`<br>`test_equation_discovery.py`<br>`test_math_track_engine.py`<br>`test_note_layer.py`<br>`test_note_extraction.py`<br>`test_res_presets.py` | Strict partial key schema validation; Tier 1-3 acoustic formula bank; Pareto front symbolic regression; Math-DAW multi-track engine & continuous phase; note layer (beat pairs, 12-TET snap, 808 note events); central preset flag registry (`src/res_presets.py`). |
+| **7. Classical DSP, SMS & Synthesis** | `test_analysis.py`<br>`test_spectrogram_math.py`<br>`test_sinusoidal_model.py`<br>`test_synthesis.py`<br>`test_residual.py`<br>`test_error_correction.py`<br>`test_closed_loop.py`<br>`test_beat_detection.py`<br>`test_toneprint.py`<br>`test_tone_remake.py`<br>`test_sms_remake.py`<br>`test_song_recreation.py`<br>`test_timeline.py` | Coherent gain window normalization; parabolic peak interpolation; Sinusoidal Modeling Synthesis (SMS); closed-loop error correction; Shazam-style landmark audio fingerprinting; multi-band spectral-flux beat tracking. |
+| **8. Web App, API & Extension** | `test_app_structure.py`<br>`test_app_res.py`<br>`test_app_upload.py`<br>`test_app_benchmarks.py`<br>`test_res_ui.py`<br>`test_res_server.py`<br>`test_extension_static.py` | Streamlit `app.py` AST structure & UI state; live stage streaming; local HTTP API server contract (`/api/health`, `/api/presets`, `/api/recreate`, single-job 409 lock); Manifest V3 extension static contract. |
+| **9. Tooling, Packaging & Integrations** | `test_architecture_imports.py`<br>`test_bytebeat_url.py`<br>`test_viral_math_reels.py`<br>`test_llm_backends.py`<br>`test_res_psychoacoustic.py`<br>`test_res_benchmark_fixture.py` | Circular import prevention; Dollchan bytebeat share-link encoding; viral phonk video equations; 11 headless LLM backend adapters with safe subprocess isolation; psychoacoustic masking losses. |
+| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
+
+### Defect-Driven Development (Pinned Defects D9-D15)
+
+Measured architectural defects are pinned as automated regression tests, D9-D12 in `tests/test_res_trajectory_defects.py`:
+- **Defect D9:** 9-frame (104.5 ms) frequency median filter previously flattened 36.3% of 6 Hz vocal vibrato excursions $\to$ fixed with an adaptive 3-frame median filter.
+- **Defect D10:** Upper vibrato harmonics shatter into discontinuous stationary caustics $\to$ pinned honestly as `@pytest.mark.xfail(strict=True)` so CI alerts when fixed.
+- **Defect D11:** Outlier rejection referenced to static median clipped 28.8% of rapid pitch sweeps $\to$ fixed with running local medians.
+- **Defect D12:** Bounded Brent frequency search previously left the Dirichlet projection main lobe ($|df| < 1/T$) $\to$ fixed with constrained `_main_lobe_refine`.
+- **Defect D13:** Stems mode saved the equations of a prune it had rejected (542 of the 4,839 that made the audio) $\to$ the prune now works on copies (`tests/test_res_shipped_equations.py`).
+- **Defect D14:** The exact mode scaled the residual to its own peak, so 44.6% of the samples of a real run were wrong $\to$ integer residual on the source's grid, CRC-checked (`tests/test_exact_codec.py`).
+- **Defect D15:** Sixteen-step patterns played one step per beat, four times too slow, and no two kicks matched $\to$ patterns have a step grid and sweeps use the note's own time (`tests/test_pattern_timing.py`).
+
+### Browser Extension Self-Test
+
+Verify the browser extension's audio conditioning and PCM16 WAV encoder using Node.js:
 
 ```bash
-python -m unittest discover tests
+node extension/selftest.cjs
+```
+*Expected output:* `OK: wrote 2205 samples (4454 bytes) to out/_wav_selftest.wav`.
+
+### Scoreboard Provenance Verification
+
+Ensure that committed benchmark numbers in `data/output/scoreboard.json` match real execution ledgers:
+
+```bash
+# Display full scoreboard comparison table across all labels
+python tools/bottleneck_scoreboard.py --show
+
+# Verify scoreboard provenance against on-disk ledgers
+python tools/verify_scoreboard.py
+
+# Reproduce and re-run a specific canonical label
+python tools/bottleneck_scoreboard.py --label after
 ```
 
----
+#### Canonical Committed Benchmarks vs. Experimental Sweeps
+- **4 Canonical Committed Labels:** The repository tracks and commits ledgers (`data/output/_scoreboard/<label>/`) exclusively for four canonical benchmarks:
+  - `after`: Current production engine with all refiners active (**0.8518** correlation on `mix_lost`; `consistent=True, improved=True`).
+  - `bisected_d2`: Production engine without class-C modal gate (**0.8177** correlation on `mix_lost`; `consistent=True, improved=True`).
+  - `baseline_head`: Release commit tree state prior to phase-origin fix (**0.0081** correlation; captured regression, `expect_improvement=False`).
+  - `baseline`: Historical reference baseline (**0.0081** correlation; captured regression, `expect_improvement=False`).
+- **Verification Scope:** Running `python tools/verify_scoreboard.py` checks all labels recorded in `data/output/scoreboard.json`. In a clean repository clone, the 4 canonical committed labels are guaranteed to pass. During active development, experimental sweeps (e.g. `phys8`, `phys12`) may append entries to `scoreboard.json`; because transient experiment ledgers are deliberately excluded from git commits to avoid repository bloat, `verify_scoreboard.py` will flag any uncommitted sweeps whose ledgers are not present on disk.
 
-## Complete CLI Command Reference
+#### Verification Verdicts
+The verification tool returns two distinct verdicts:
+- **`consistent`:** Confirms the recorded row numbers match the underlying `res_ledger.json` on disk within $10^{-9}$ tolerance.
+- **`improved`:** Confirms the run beat its own initial render (`best >= initial_correlation`), preventing undetected regressions. (Captured baseline regressions are explicitly exempted via `expect_improvement: false`).
 
-| Command | Description | Primary Inputs / Outputs |
-|---|---|---|
-| `python main.py res` | Iterative equation synthesis loop with Phase 5 DSP stabilization. Flags: `--noise` (stochastic residual model), `--spectral-lane` (magnitude-domain acceptance), `--k-hits` / `--k-notes` (per-section hypothesis caps; `--k-hits` defaults to 12), `--stems auto\|demucs\|<dir>` (stem-first mode) | Input audio -> Reconstructed audio, residual WAV, equation JSON |
-| `python main.py llm-backends` | Reports which LLM backends the hypothesis provider can use: installed, identified, and usable. `--check` also sends a real prompt to each one | Installed CLIs -> per-backend verdict |
-| `python main.py res --provider <name>` | Hypothesis provider: `numeric` (default, no LLM), `auto` (first usable backend), `api` (an OpenAI-compatible endpoint, reads `OPENAI_API_KEY`), or a backend name: `agy`, `opencode`, `claude`, `gemini`, `qwen`, `codex`, `crush`, `goose`, `amp`, `ollama`. The LLM only *proposes* edits; the referee scores and rolls back. `--llm-extra-args` passes flags a backend needs to answer | Input audio -> reconstructed audio, ledger with the LLM receipt |
-| `python main.py res-recommend` | Extrapolates gain decay and computes optimal iteration budget | Input ledger JSON -> Recommendation metrics |
-| `python main.py recreate-song` | Multi-track equation decomposition of full audio files | Input audio -> DAW project JSON and rendered WAV |
-| `python main.py fit-formula` | Matches audio segments against `FORMULA_BANK` via L-BFGS-B | Input WAV -> Fitted audio WAV and parameter dictionary |
-| `python main.py discover-equations` | Computes Pareto front of equations and AST complexity scores | Input audio -> Equation candidate JSON |
-| `python main.py math-daw` | Renders equation project files to master WAV | Project JSON -> Rendered master WAV |
-| `python main.py math-daw-demo` | Renders preset demo compositions | Output folder -> Preset audio files |
-| `python main.py analyze` | Extracts sinusoidal frequency tracks from audio | Input WAV -> Equation JSON |
-| `python main.py synthesize` | Reconstructs audio from mathematical equation definitions | Equation JSON -> Rendered audio WAV |
-| `python main.py verify` | Computes MSE, SNR, Spectral MSE, and Log-Spectral Distance | Original WAV + Reconstructed WAV -> Metric report |
-| `python main.py refine` | Performs closed-loop iterative residual minimization | Input WAV -> Corrected audio WAV |
-| `python main.py extract-notes` | Extracts note events using probabilistic pYIN tracking | Input WAV -> Note event list JSON |
-| `python main.py run-all` | Executes complete end-to-end benchmark and validation suite | System validation run |
-| `python tools\bottleneck_scoreboard.py --label NAME` | Runs the frozen-fixture harness and records a label in the scoreboard | Fixture set -> `scoreboard.json` + ledgers |
-| `python tools\verify_scoreboard.py` | Checks every scoreboard row against its ledger, and every label against its own initial render | `scoreboard.json` -> verdict |
+### Bug-Class Code Linting
+
+The project enforces strict bug-class linting via Ruff (configured in `pyproject.toml`):
+
+```bash
+# Run latest ruff linter
+uvx ruff@latest check .
+
+# Or using locally installed ruff
+ruff check .
+```
 
 ---
 
@@ -741,75 +1242,102 @@ python -m unittest discover tests
 
 ```text
 ├── app.py                      # Streamlit app: RES reverse-engineering studio + benchmark harness
-├── main.py                     # Unified CLI entry point
-├── requirements.txt            # Python dependencies (numpy, scipy, librosa, soundfile, matplotlib, streamlit)
+├── main.py                     # Unified CLI entry point (24 subcommands, 34 flags on res)
+├── pyproject.toml              # Build specification, dependencies, and m2m console script
+├── requirements.txt            # Python core dependencies (numpy, scipy, librosa, soundfile, ...)
 ├── LICENSE                     # MIT Open Source License
-├── .gitignore                  # Git manifest excluding caches, output dumps, and media
+├── GLOSSARY.md                 # Domain vocabulary (partial, referee, ledger, ...)
+├── AGENTS.md                   # AI agent guidance, invariants, and architecture map
+├── extension/                  # Manifest V3 browser extension thin client
+│   ├── manifest.json           # MV3 configuration, tabCapture, and host permissions
+│   ├── popup.html              # Extension user interface popup
+│   ├── popup.js                # Extension audio capture and API client logic
+│   ├── popup.css               # Extension visual styles (dark acoustic theme)
+│   ├── wav.js                  # In-browser PCM16 WAV encoder and audio resampler
+│   ├── selftest.cjs            # Node.js self-test verifying bit-exact WAV encoding
+│   └── README.md               # Unpacked extension installation and usage guide
 ├── src/
-│   ├── formula_bank.py         # 3-Tier Formula Bank, L-BFGS-B optimizer, beam search, Pareto selection
-│   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder (zlib/base64)
-│   ├── sinusoidal_model.py     # Sinusoidal Modeling Synthesis: phase-accurate high-fidelity reconstruction
-│   ├── error_correction.py     # Level matching, lag alignment, residual + segmented correction
-│   ├── toneprint.py            # Landmark fingerprinting + harmonic-sieve tone identification
+│   ├── res_presets.py          # Central preset registry (fast, standard, full, full-stems)
+│   ├── res_server.py           # Zero-dependency local HTTP API server (127.0.0.1:8765)
+│   ├── partial_schema.py       # Rigid partial atom schema and key validation registry
+│   ├── res_loop.py             # RES iterative equation synthesis loop and orchestrator
+│   ├── res_bank.py             # Hypothesis tournament bank (Classes B, C, C++, D, E)
+│   ├── res_synthesis.py        # Render kernels, Hann OLA, and smoothstep seam repair
+│   ├── res_evidence.py         # Tri-mode stem separation, multi-res STFT, phase-origin fix
+│   ├── res_percussive.py       # Percussive resonant-burst and broadband-exciter hypotheses
+│   ├── note_layer.py           # Frequency-native equations: beat pairs, 12-TET snap, 808 notes
+│   ├── fidelity.py             # The 4-pillar fidelity benchmark (tone, spectrum, bands, loudness)
+│   ├── exact_codec.py          # The exact mode: equations + integer residual = the source's samples
+│   ├── wave_equation.py        # Any song as a sum of cosine waves: ear model, bit coder, both directions
+│   ├── beat_equation.py        # Beat equations: tempo grid, bass voices, tones, hiss, renderer
+│   ├── beat_match.py           # Independent check: hits, bass pitch, loudness, drop
+│   ├── beat_song.py            # Song file -> .m2m, player page, WAV, report
+│   ├── m2m_file.py             # The .m2m container: beat equations, projects, RES ledgers
+│   ├── m2m_codec.py            # Integer-only context-mixing bit coder (shared with the browser)
+│   ├── formula_bank.py         # 3-tier formula bank, L-BFGS-B optimizer, Pareto selection
+│   ├── sinusoidal_model.py     # SMS analysis: Brent refinement, de-chirp, envelope fitting
+│   ├── spectrogram_math.py     # CQT, reassigned spectrogram, and polyphonic peak tracking
 │   ├── beat_detection.py       # Multi-band spectral-flux tempo and beat tracking
-│   ├── tone_remake.py          # Tone-to-equation recreation, refinement, and bytebeat export
-│   ├── spectrogram_math.py     # CQT, Reassigned Spectrogram, and polyphonic peak tracking
+│   ├── error_correction.py     # Lag alignment, level matching, and energy guard validation
+│   ├── toneprint.py            # Landmark audio fingerprinting and tone identification
+│   ├── tone_remake.py          # Tone-to-equation recreation and bytebeat export
 │   ├── song_recreation.py      # Automated song reverse engineering and recreation
-│   ├── math_track_engine.py    # Math-DAW multi-track engine, continuous phase, and safe evaluation
+│   ├── math_track_engine.py    # Math-DAW multi-track engine and continuous phase synthesis
 │   ├── math_track_visualize.py # Waveform and spectrogram visualization for equation tracks
 │   ├── safe_eval.py            # AST-whitelisted safe mathematical expression evaluator
 │   ├── synthesis.py            # Phase-integrated additive synthesis
-│   ├── analysis.py             # STFT with window normalization and parabolic peak interpolation
+│   ├── analysis.py             # STFT with window normalization and parabolic interpolation
 │   ├── tracking.py             # Sinusoidal track continuation and log-linear envelope fitting
 │   ├── note_extraction.py      # pYIN melody extraction and harmonic grouping
-│   ├── residual.py             # Quantitative error metrics (MSE, SNR, LSD) and projection refinement
-│   ├── res_loop.py             # RES iterative equation synthesis loop
-│   ├── res_bank.py             # RES formula dictionary and candidate scoring
-│   ├── res_synthesis.py        # Hann OLA reconstruction and gated LPC noise synthesis
-│   ├── res_evidence.py         # Beat-aware sectioning, stem separation, evidence ledger
-│   ├── res_percussive.py       # Percussive resonant-burst and broadband-exciter hypotheses
-│   ├── note_layer.py           # Frequency-native layer: beat pairs, 12-TET snap, 808 note events
-│   ├── fidelity.py             # The fidelity benchmark: original = 100%, four pillars
-│   ├── exact_codec.py          # The exact mode: equations + FLAC residual = 99.97%
-│   ├── res_ui.py               # Streamlit UI components and playback controls
-│   ├── scoreboard.py           # Scoreboard format, row checks, label verification, harness runner
-│   ├── llm_backends.py         # Eleven agent-CLI + API hypothesis providers with receipts
+│   ├── residual.py             # Quantitative error metrics (MSE, SNR, LSD)
+│   ├── res_ui.py               # Streamlit UI state management and custom components
+│   ├── scoreboard.py           # Scoreboard verification, ledger checks, and harness runner
+│   ├── llm_backends.py         # 11 agent-CLI and OpenAI-compatible API hypothesis adapters
+│   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/
-│   ├── test_analysis.py        # STFT analysis and parabolic interpolation accuracy tests
-│   ├── test_formula_bank.py    # Formula bank parameter fitting and optimization tests
-│   ├── test_sinusoidal_model.py# SMS reconstruction accuracy vs analytical ground truth
-│   ├── test_spectrogram_math.py# CQT and reassigned spectrogram mathematical verification
-│   ├── test_math_track_engine.py# Multi-track engine, variable evaluation, and MIDI tests
-│   ├── test_error_correction.py# Closed-loop alignment, level matching, and energy guard tests
-│   ├── test_res_iterations.py  # RES iterative convergence and residual reduction tests
-│   ├── test_res_phase_origin.py# Renderer/analyser replica invariant: the ledger's metric must describe the ledger's partials
-│   ├── test_app_structure.py   # Streamlit UI structure validation tests
-│   └── test_app_upload.py      # Streamlit upload pipeline verification tests
+├── tests/                      # 725 tests across 90 modules spanning 10 architectural domains
+│   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
+│   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
+│   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec
+│   ├── test_res_replica*.py    # Domain 4: Replica invariant, phase origin, joint TRF, defects
+│   ├── test_res_evidence*.py   # Domain 5: Stem separation, multi-res STFT, band quotas
+│   ├── test_partial_schema.py  # Domain 6: Partial atom schema, formula bank, presets
+│   ├── test_analysis.py        # Domain 7: Classical DSP, SMS tracking, error correction
+│   ├── test_app_*.py           # Domain 8: Web Studio, local API server, extension static
+│   ├── test_llm_backends.py    # Domain 9: LLM CLI adapters, bytebeat URLs, import hygiene
+│   └── test_beat_*.py          # Domain 10: Beat equations, .m2m files, browser parity
 ├── tools/
-│   ├── res_bytebeat.py         # Bytebeat formula conversion and audio generation utility
+│   ├── bottleneck_scoreboard.py # Frozen-fixture scoreboard execution harness
+│   ├── verify_scoreboard.py     # Scoreboard ledger consistency and improvement verifier
+│   ├── fidelity_report.py       # Reproduces 4-pillar fidelity report for any run directory
+│   ├── size_report.py           # Every format on the same audio: bytes against fidelity
+│   ├── build_beat_page.py       # Example songs into site/beat.html, or your songs on one page
+│   ├── beat_player_core.cjs     # Runs the player's decoder in Node for the parity tests
+│   ├── build_project_bundle.py  # Assembles self-contained AI agent context bundle
+│   ├── make_fixtures.py        # Regenerates frozen fixture set with separated stems
+│   ├── res_bytebeat.py         # Bytebeat formula conversion utility
 │   ├── res_floatbeat.py        # Floatbeat synthesis and URL exporter
-│   ├── bottleneck_scoreboard.py # Frozen-fixture scoreboard: every claim is a row with a command and a ledger path
-│   ├── verify_scoreboard.py     # Verifies every scoreboard row against its ledger, and every label against its initial render
-│   ├── make_fixtures.py        # Regenerates the frozen fixture set (real separated stems)
-│   └── check_render_fidelity.py # Compares a saved ledger's metrics against a fresh render of its own partials
-├── site/                       # Web-based Dollchan audio player and interactive demos
-├── bytebeat-composer/          # Embedded Bytebeat composer and visualizer tool
+│   └── check_render_fidelity.py # Validates saved ledger metrics against fresh resynthesis
 ├── docs/
+│   ├── WAVE_EQUATIONS.md       # Wave equations: quality against Opus, AAC and MP3, noise, defects D16-D17
+│   ├── BEAT_EQUATIONS.md       # Beat equations: how they work, the file format, measured limits
 │   ├── math_model.md           # Mathematical derivation and DSP equations reference
 │   ├── res_pipeline.html       # Interactive RES pipeline diagram documentation
 │   ├── res_research.md         # Comprehensive research logs, benchmarks, and ablation studies
-│   ├── PHYSICS_ROADMAP.md      # The measured 100%-recreation roadmap (P0-P3, error-budget ranked)
-│   ├── BEYOND_THE_LIMITS.md    # Research sweep: the "impossible" walls and their breakers, with sources
-│   ├── NOTE_LAYER.md           # The frequency-native equations design and measurements
-│   └── PRESENTING.md           # How to present the project (README funnel, hosting, demos)
-├── GLOSSARY.md                 # The engine's domain vocabulary (partial, referee, ledger, ...)
-├── AGENTS.md                   # Standard entry point for AI coding agents
+│   ├── PHYSICS_ROADMAP.md      # The measured 100%-recreation roadmap (P0-P3 error budget)
+│   ├── BEYOND_THE_LIMITS.md    # Research sweep: acoustic walls and physical breakers
+│   ├── NOTE_LAYER.md           # Frequency-native note equations design and measurements
+│   ├── EXTENSION_ROADMAP.md    # Browser extension architecture, tabCapture, and roadmap
+│   └── AGENT_PROMPT_PHYSICS_ARCHITECTURE.md # Self-contained prompt for AI coding agents
+├── site/                       # Beat-equation player (beat.html), studio, and the Dollchan player
+├── bytebeat-composer/          # Embedded Bytebeat composer and visualizer tool
 └── data/
     ├── input/                  # Benchmark audio files (math_chord.wav, math_melody.wav)
     ├── output/                 # Generated project outputs (preserves folder structure)
-    └── uploads/                # Temporary web uploads directory (preserves folder structure)
+    │   ├── scoreboard.json     # Committed benchmark scoreboard with canonical labels
+    │   └── _fixtures/          # Frozen stem fixture WAVs (stem_vocals.wav, stem_bass.wav, ...)
+    └── uploads/                # Temporary web uploads directory
 ```
 
 ---

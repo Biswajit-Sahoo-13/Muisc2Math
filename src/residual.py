@@ -28,6 +28,7 @@ def compute_error_metrics(
     hop_length: int = 512,
     eps: float = 1e-12,
     extras: bool = False,
+    include_perceptual: bool = True,
 ) -> Dict[str, Any]:
     """Computes rigorous DSP error metrics: MSE, SNR (dB), Spectral Error, and Log-Spectral Distance (LSD).
 
@@ -74,6 +75,8 @@ def compute_error_metrics(
     }
     if extras:
         out["mrstft_db"] = _mrstft_db(x, x_hat, sr, eps=eps)
+        if include_perceptual:
+            out["perceptual_mrstft_db"] = perceptual_mrstft_db(x, x_hat, sr, eps=eps)
         out["band_corr"] = _band_corr(x, x_hat, sr)
     return out
 
@@ -100,21 +103,77 @@ def _band_corr(
     if n < 2:
         return {name: 0.0 for name in _BAND_NAMES}
     freqs = np.fft.rfftfreq(n, d=1.0 / sr)
-    edges_hz = (0.0,) + tuple(edges) + (float(freqs[-1]) + 1.0,)
-    out: Dict[str, float] = {}
-    for i, name in enumerate(_BAND_NAMES):
-        mask = (freqs >= edges_hz[i]) & (freqs < edges_hz[i + 1])
-        if not mask.any():
-            out[name] = 0.0
-            continue
-        bx = np.fft.irfft(np.fft.rfft(x[:n]) * mask, n)
-        br = np.fft.irfft(np.fft.rfft(x_hat[:n]) * mask, n)
-        sa, sb = float(np.std(bx)), float(np.std(br))
-        if sa <= 1e-12 or sb <= 1e-12:
-            out[name] = 0.0
-            continue
-        out[name] = float(np.corrcoef(bx, br)[0, 1])
+    edges_hz = np.array((0.0,) + tuple(edges) + (float(freqs[-1]) + 1.0,), dtype=np.float64)
+    rx = np.fft.rfft(x[:n])
+    rr = np.fft.rfft(x_hat[:n])
+    masks = (freqs[None, :] >= edges_hz[:-1, None]) & (freqs[None, :] < edges_hz[1:, None])
+    has_bins = masks.any(axis=1)
+    out: Dict[str, float] = {name: 0.0 for name in _BAND_NAMES}
+    if has_bins.any():
+        idx_v = np.flatnonzero(has_bins)
+        bx_all = np.fft.irfft(rx[None, :] * masks[idx_v], n=n, axis=-1)
+        br_all = np.fft.irfft(rr[None, :] * masks[idx_v], n=n, axis=-1)
+        for row_i, bi in enumerate(idx_v):
+            bx, br = bx_all[row_i], br_all[row_i]
+            sa, sb = float(np.std(bx)), float(np.std(br))
+            if sa > 1e-12 and sb > 1e-12:
+                out[_BAND_NAMES[bi]] = float(np.corrcoef(bx, br)[0, 1])
     return out
+
+
+def _a_weighting_gain(freqs_hz: np.ndarray) -> np.ndarray:
+    """IEC 61672-1 A-weighting magnitude curve (normalized to peak at ~2.5 kHz)."""
+    f = np.maximum(np.asarray(freqs_hz, dtype=np.float64), 10.0)
+    f2 = f * f
+    c1 = 12194.217 ** 2
+    c2 = 20.598997 ** 2
+    c3 = 107.65265 ** 2
+    c4 = 737.86223 ** 2
+    num = c1 * (f2 * f2)
+    den = (f2 + c2) * np.sqrt((f2 + c3) * (f2 + c4)) * (f2 + c1)
+    ra = num / np.maximum(den, 1e-30)
+    # Normalize peak (~2.5 kHz, ra ~ 1.259) and clamp low floor for numerical stability
+    return np.clip(ra / 1.2589, 0.08, 1.2)
+
+
+def perceptual_mrstft_db(
+    x: np.ndarray,
+    x_hat: np.ndarray,
+    sr: int,
+    sizes: Tuple[int, ...] = (512, 1024, 2048, 4096),
+    floor_db: float = -80.0,
+    eps: float = 1e-12,
+) -> float:
+    """Perceptual A-weighted multi-resolution log-spectral distance in dB.
+
+    Applies IEC 61672-1 A-weighting across the same Hann multi-resolution STFT
+    grid as ``_mrstft_db`` (Yamamoto et al. 2019; Steinmetz & Reiss 2020), so
+    errors in sensitive 500 Hz - 6 kHz bands weigh more heavily than extreme
+    sub-bass or near-Nyquist >15 kHz bins while returning 0.0 for identical
+    waveforms.
+    """
+    n = min(len(x), len(x_hat))
+    if n < 16 or np.array_equal(x[:n], x_hat[:n]):
+        return 0.0
+    distances: List[float] = []
+    for size in sizes:
+        eff = size
+        while eff > 256 and eff > n:
+            eff //= 2
+        if eff > n:
+            continue
+        win = signal.get_window("hann", eff)
+        gain = 0.5 * float(np.sum(win))
+        so = np.abs(librosa.stft(x[:n], n_fft=eff, hop_length=eff // 4, window=win)) / gain
+        sr_ = np.abs(librosa.stft(x_hat[:n], n_fft=eff, hop_length=eff // 4, window=win)) / gain
+        lo = np.maximum(20.0 * np.log10(so + eps), floor_db)
+        lr = np.maximum(20.0 * np.log10(sr_ + eps), floor_db)
+        freqs = np.fft.rfftfreq(eff, 1.0 / sr)
+        w = _a_weighting_gain(freqs)
+        w = w / max(float(np.mean(w)), 1e-12)
+        weighted_sq = ((lo - lr) ** 2) * w[:, None]
+        distances.append(float(np.mean(np.sqrt(np.mean(weighted_sq, axis=0)))))
+    return float(np.mean(distances)) if distances else 0.0
 
 
 def _mrstft_db(
@@ -177,18 +236,17 @@ def segmental_snr_db(
     if peak <= 0:
         return 0.0
     thr = peak * (10.0 ** (floor_db / 20.0))
-    vals: List[float] = []
-    for s in range(0, len(x) - nf + 1, nh):
-        ye = x[s:s + nf]
-        r = x_hat[s:s + nf] - ye
-        pe = float(np.sum(ye ** 2))
-        pn = float(np.sum(r ** 2))
-        if np.sqrt(pe / nf) < thr or pe < 1e-20:
-            continue
-        vals.append(min(10.0 * np.log10((pe + 1e-20) / (pn + 1e-20)), cap_db))
-    if not vals:
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    fx = sliding_window_view(x, nf)[::nh]
+    fr = sliding_window_view(x_hat - x, nf)[::nh]
+    pe = np.einsum("ij,ij->i", fx, fx)
+    pn = np.einsum("ij,ij->i", fr, fr)
+    active = (np.sqrt(pe / nf) >= thr) & (pe >= 1e-20)
+    if not np.any(active):
         return 0.0
-    return float(np.mean(vals))
+    snr = np.minimum(10.0 * np.log10((pe[active] + 1e-20) / (pn[active] + 1e-20)), cap_db)
+    return float(np.mean(snr))
 
 
 def onset_envelope(
@@ -198,18 +256,17 @@ def onset_envelope(
     hop: int = 256,
 ) -> np.ndarray:
     """Half-wave-rectified spectral-flux onset envelope (one value per frame gap)."""
+    from numpy.lib.stride_tricks import sliding_window_view
+
     if len(x) < n_fft:
         return np.zeros(0)
     frames = 1 + (len(x) - n_fft) // hop
+    if frames < 2:
+        return np.zeros(0)
     w = np.hanning(n_fft)
-    env = np.zeros(frames - 1)
-    prev = None
-    for f in range(frames):
-        mag = np.abs(np.fft.rfft(x[f * hop:f * hop + n_fft] * w))
-        if prev is not None:
-            env[f - 1] = float(np.sum(np.maximum(mag - prev, 0.0)))
-        prev = mag
-    return env
+    win_frames = sliding_window_view(x, n_fft)[::hop][:frames] * w
+    mags = np.abs(np.fft.rfft(win_frames, axis=-1))
+    return np.sum(np.maximum(mags[1:] - mags[:-1], 0.0), axis=-1).astype(np.float64)
 
 
 def onset_corr(

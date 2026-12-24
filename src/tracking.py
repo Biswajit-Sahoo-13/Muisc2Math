@@ -23,6 +23,7 @@ class SinusoidalTrack:
         self.frequencies: List[float] = [peak["frequency"]]
         self.amplitudes: List[float] = [peak["amplitude"]]
         self.phases: List[float] = [peak["phase"]]
+        self.center_phases: List[float] = [peak.get("center_phase", peak["phase"])]
         self.closed: bool = False
         self.inactive_count: int = 0
 
@@ -32,6 +33,7 @@ class SinusoidalTrack:
         self.frequencies.append(peak["frequency"])
         self.amplitudes.append(peak["amplitude"])
         self.phases.append(peak["phase"])
+        self.center_phases.append(peak.get("center_phase", peak["phase"]))
         self.inactive_count = 0
 
     @property
@@ -47,18 +49,143 @@ class SinusoidalTrack:
         return float(self.times[-1] - self.times[0]) if len(self.times) > 1 else 0.0
 
 
+def _burg_ar_coeffs(x: np.ndarray, order: int) -> np.ndarray:
+    """Estimate stable AR(p) prediction weights via Burg's method.
+
+    Returns weights ``w`` of length ``p <= order`` such that
+    ``x_hat[n] = sum_{j=1..p} w[j-1] * x[n-j]``. Reflection coefficients
+    are clamped to ``[-0.98, 0.98]`` to guarantee pole stability.
+    """
+    n = len(x)
+    p = min(int(order), max(0, n - 1))
+    if p <= 0:
+        return np.zeros(0, dtype=np.float64)
+    ef = x[1:].astype(np.float64, copy=True)
+    eb = x[:-1].astype(np.float64, copy=True)
+    a = np.zeros(p, dtype=np.float64)
+    for m in range(p):
+        num = -2.0 * float(np.dot(ef, eb))
+        den = float(np.dot(ef, ef) + np.dot(eb, eb))
+        if den <= 1e-18:
+            break
+        k_m = float(np.clip(num / den, -0.98, 0.98))
+        a_new = a[: m + 1].copy()
+        a_new[m] = k_m
+        if m > 0:
+            a_new[:m] = a[:m] + k_m * a[:m][::-1]
+        a[: m + 1] = a_new
+        if m + 1 < p:
+            ef_next = ef[1:] + k_m * eb[1:]
+            eb_next = eb[:-1] + k_m * ef[:-1]
+            ef = ef_next
+            eb = eb_next
+    return -a
+
+
+def _lp_predict_track(
+    track: SinusoidalTrack,
+    current_frame: int,
+    sr: int,
+    lp_order: int = 4,
+) -> tuple[float, float]:
+    """Predict frequency and amplitude at ``current_frame`` using Burg AR(p).
+
+    Follows Lagrange & Marchand (2007) by modelling frame-to-frame frequency
+    differences ``df`` with a Burg AR model so linear chirps and sinusoidal
+    vibrato curvature are predicted accurately across crossing gaps.
+    """
+    freqs_all = np.asarray(track.frequencies[-16:], dtype=np.float64)
+    frames_all = np.asarray(track.frame_indices[-16:], dtype=np.float64)
+    amps_all = np.asarray(track.amplitudes[-16:], dtype=np.float64)
+
+    # Exclude attenuated edge frames immediately preceding a dropout so
+    # window-edge fadeout and centroid lag do not pull f_pred or a_pred down.
+    freqs, frames, amps = freqs_all, frames_all, amps_all
+    if amps_all.size >= 4:
+        med_a = float(np.median(amps_all))
+        if med_a > 0.0:
+            end_idx = int(amps_all.size)
+            while end_idx > 3 and amps_all[end_idx - 1] < 0.25 * med_a:
+                end_idx -= 1
+            if end_idx < amps_all.size:
+                freqs = freqs_all[:end_idx]
+                frames = frames_all[:end_idx]
+                amps = amps_all[:end_idx]
+
+    steps = max(1, int(current_frame - frames[-1]))
+
+    if freqs.size == 1:
+        f_pred = float(freqs[-1])
+    elif freqs.size == 2:
+        dt = max(1.0, float(frames[-1] - frames[-2]))
+        slope = (freqs[-1] - freqs[-2]) / dt
+        f_pred = float(freqs[-1] + steps * slope)
+    else:
+        dt = np.maximum(np.diff(frames), 1.0)
+        df = np.diff(freqs) / dt
+        mu = float(np.median(df))
+        mad = float(np.median(np.abs(df - mu)))
+        df_tol = max(12.0, 3.0 * 1.4826 * mad, 0.5 * abs(mu) + 8.0)
+        df_clean = np.clip(df, mu - df_tol, mu + df_tol)
+        if freqs.size >= 4 and abs(df[-1] - mu) > df_tol:
+            steps = max(1, int(current_frame - frames[-2]))
+            anchor_f = float(freqs[-2])
+            df_use = df_clean[:-1]
+        else:
+            anchor_f = float(freqs[-1])
+            df_use = df_clean
+
+        xc = df_use - mu
+        p = min(int(lp_order), len(xc) // 3)
+        w = _burg_ar_coeffs(xc, p) if p >= 1 else np.zeros(0, dtype=np.float64)
+        hist = list(xc)
+        max_step = max(10.0, 2.0 * float(np.max(np.abs(df_use))) + 5.0)
+        f_pred = anchor_f
+        for _ in range(steps):
+            xc_next = (
+                sum(float(w[j]) * hist[-1 - j] for j in range(len(w)))
+                if len(w) > 0
+                else 0.0
+            )
+            df_next = float(np.clip(mu + xc_next, -max_step, max_step))
+            hist.append(df_next - mu)
+            f_pred += df_next
+
+    f_pred = float(np.clip(f_pred, 0.0, 0.5 * float(sr)))
+
+    a_tail = amps[-6:]
+    f_tail = frames[-6:]
+    if a_tail.size >= 2:
+        log_a = np.log(np.maximum(a_tail, 1e-9))
+        dt_a = np.maximum(np.diff(f_tail), 1.0)
+        dlog = float(np.clip(np.median(np.diff(log_a) / dt_a), -0.5, 0.5))
+        a_steps = max(1, int(current_frame - f_tail[-1]))
+        a_pred = float(np.exp(log_a[-1] + a_steps * dlog))
+    else:
+        a_pred = float(a_tail[-1]) if a_tail.size else 0.0
+
+    return f_pred, a_pred
+
+
 def track_sinusoids(
     stft_res: Dict[str, Any],
     threshold: float = 0.005,
     max_freq_delta_hz: float = 25.0,
     max_freq_delta_rel: float = 0.04,
     min_track_duration_frames: int = 3,
-    max_inactive_frames: int = 2,
+    max_inactive_frames: Optional[int] = None,
     max_peaks_per_frame: int = 35,
+    use_lp: bool = False,
+    lp_order: int = 4,
+    lp_amp_weight: float = 5.0,
 ) -> List[SinusoidalTrack]:
-    """Tracks spectral peaks across STFT frames using nearest-frequency association.
+    """Tracks spectral peaks across STFT frames.
 
-    Matches peaks to active tracks within max_freq_delta.
+    When ``use_lp=False`` (default), uses greedy nearest-frequency association
+    with ``max_inactive_frames=2`` if not specified. When ``use_lp=True``,
+    uses Lagrange & Marchand (2007) Burg AR(``lp_order``) trajectory +
+    log-amplitude prediction and defaults ``max_inactive_frames=6`` to bridge
+    crossing gaps.
     """
     raw_mags = stft_res["raw_mags"]
     phases = stft_res["phases"]
@@ -66,7 +193,17 @@ def track_sinusoids(
     sr = stft_res["sr"]
     n_fft = stft_res["n_fft"]
     coherent_gain = stft_res["coherent_gain"]
+    window_name = stft_res.get("window_name", "hann")
+    zero_pad_factor = stft_res.get("zero_pad_factor", 1)
+    reassigned_freqs = stft_res.get("reassigned_freqs")
+    reassigned_times = stft_res.get("reassigned_times")
+    decay_rates = stft_res.get("decay_rates")
     n_frames = raw_mags.shape[1]
+
+    if max_inactive_frames is None:
+        eff_max_inactive = 6 if use_lp else 2
+    else:
+        eff_max_inactive = int(max_inactive_frames)
 
     active_tracks: List[SinusoidalTrack] = []
     completed_tracks: List[SinusoidalTrack] = []
@@ -85,26 +222,76 @@ def track_sinusoids(
             phase_frame=frame_phases,
             threshold=threshold,
             max_peaks=max_peaks_per_frame,
+            window_name=window_name,
+            zero_pad_factor=zero_pad_factor,
+            reassigned_freqs_frame=(
+                reassigned_freqs[:, m] if reassigned_freqs is not None else None
+            ),
+            reassigned_times_frame=(
+                reassigned_times[:, m] if reassigned_times is not None else None
+            ),
+            decay_rates_frame=(
+                decay_rates[:, m] if decay_rates is not None else None
+            ),
         )
 
         matched_tracks = set()
         matched_peaks = set()
 
-        # Match active tracks to candidate peaks greedily by minimum frequency distance
+        # Match active tracks to candidate peaks by frequency distance (or LP cost)
         candidates = []
         for t_idx, track in enumerate(active_tracks):
-            last_freq = track.frequencies[-1]
+            if use_lp:
+                f_ref, a_ref = _lp_predict_track(track, m, sr=sr, lp_order=lp_order)
+                gap = max(1, m - track.frame_indices[-1])
+            else:
+                f_ref = track.frequencies[-1]
+                a_ref = track.amplitudes[-1]
+                gap = 1
+
+            if use_lp and gap > 1:
+                fi = track.frame_indices
+                prior_multi_gaps = sum(
+                    1 for k in range(1, len(fi)) if fi[k] - fi[k - 1] > 1
+                )
+                span_if_merged = m - fi[0] + 1
+                active_if_merged = len(fi) + 1
+                if (
+                    prior_multi_gaps >= 3
+                    or (prior_multi_gaps >= 1 and (active_if_merged / span_if_merged) < 0.85)
+                ):
+                    continue
+                allowed_delta = max(
+                    max_freq_delta_hz * (1.0 + 0.25 * (gap - 1)),
+                    max_freq_delta_rel * max(f_ref, 1.0),
+                )
+                med_a = float(np.median(track.amplitudes[-8:]))
+            else:
+                allowed_delta = max(
+                    max_freq_delta_hz,
+                    max_freq_delta_rel * max(f_ref if use_lp else track.frequencies[-1], 1.0),
+                )
+                med_a = a_ref
+
             for p_idx, peak in enumerate(peaks):
                 f_peak = peak["frequency"]
-                delta_f = abs(f_peak - last_freq)
-                allowed_delta = max(max_freq_delta_hz, max_freq_delta_rel * last_freq)
+                delta_f = abs(f_peak - f_ref)
                 if delta_f <= allowed_delta:
-                    candidates.append((delta_f, t_idx, p_idx))
+                    if use_lp:
+                        a_peak = max(float(peak["amplitude"]), 1e-9)
+                        if gap > 1 and a_peak > 3.0 * max(med_a, a_ref, 1e-9):
+                            continue
+                        cost = delta_f + lp_amp_weight * abs(
+                            np.log(a_peak / max(a_ref, 1e-9))
+                        )
+                    else:
+                        cost = delta_f
+                    candidates.append((cost, t_idx, p_idx))
 
-        # Sort candidates by smallest frequency difference
+        # Sort candidates by smallest association cost
         candidates.sort(key=lambda item: item[0])
 
-        for delta_f, t_idx, p_idx in candidates:
+        for _cost, t_idx, p_idx in candidates:
             if t_idx in matched_tracks or p_idx in matched_peaks:
                 continue
             active_tracks[t_idx].update(m, peaks[p_idx], frame_time)
@@ -116,7 +303,7 @@ def track_sinusoids(
         for t_idx, track in enumerate(active_tracks):
             if t_idx not in matched_tracks:
                 track.inactive_count += 1
-                if track.inactive_count > max_inactive_frames:
+                if track.inactive_count > eff_max_inactive:
                     track.closed = True
                     completed_tracks.append(track)
                 else:

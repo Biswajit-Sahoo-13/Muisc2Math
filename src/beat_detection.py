@@ -93,6 +93,7 @@ def estimate_tempo(
     hop_length: int = 512,
     tempo_min: float = 40.0,
     tempo_max: float = 240.0,
+    octave_disambiguate: bool = False,
 ) -> Tuple[float, int, float]:
     """Estimate tempo from autocorrelation of an onset envelope.
 
@@ -120,6 +121,27 @@ def estimate_tempo(
     search_region = ac_norm[min_lag:max_lag + 1]
     rel_idx = int(np.argmax(search_region))
     lag = min_lag + rel_idx
+
+    if octave_disambiguate and lag > 0:
+        # Resolve half-time / double-time traps common in 4/4 funk & EDM loops
+        # where bar-level accents outscore the beat pulse in raw autocorrelation.
+        raw_bpm = 60.0 * sr / (hop_length * float(lag))
+        if raw_bpm < 88.0:
+            half_c = int(round(lag / 2.0))
+            lo, hi = max(min_lag, half_c - 2), min(max_lag, half_c + 2)
+            if hi >= lo:
+                cand_lag = lo + int(np.argmax(ac_norm[lo:hi + 1]))
+                cand_bpm = 60.0 * sr / (hop_length * float(cand_lag))
+                if 90.0 <= cand_bpm <= 185.0 and ac_norm[cand_lag] >= 0.55 * ac_norm[lag]:
+                    lag = cand_lag
+        elif raw_bpm > 185.0:
+            dbl_c = int(round(lag * 2.0))
+            lo, hi = max(min_lag, dbl_c - 2), min(max_lag, dbl_c + 2)
+            if hi >= lo:
+                cand_lag = lo + int(np.argmax(ac_norm[lo:hi + 1]))
+                cand_bpm = 60.0 * sr / (hop_length * float(cand_lag))
+                if 90.0 <= cand_bpm <= 180.0 and ac_norm[cand_lag] >= 0.70 * ac_norm[lag]:
+                    lag = cand_lag
 
     # Parabolic refinement around the peak.
     if 0 < lag < len(ac_norm) - 1:
@@ -226,6 +248,7 @@ def detect_beats(
     n_bands: int = 4,
     tempo_min: float = 40.0,
     tempo_max: float = 240.0,
+    octave_disambiguate: bool = False,
 ) -> Dict[str, Any]:
     """High-level beat/onset detection from raw audio.
 
@@ -236,7 +259,9 @@ def detect_beats(
         y, sr=sr, n_fft=n_fft, hop_length=hop_length, n_bands=n_bands
     )
     tempo, best_lag, confidence = estimate_tempo(
-        onset_env, sr=sr, hop_length=hop_length, tempo_min=tempo_min, tempo_max=tempo_max
+        onset_env, sr=sr, hop_length=hop_length,
+        tempo_min=tempo_min, tempo_max=tempo_max,
+        octave_disambiguate=octave_disambiguate,
     )
     beat_frames, beat_times = track_beats(
         onset_env, sr=sr, hop_length=hop_length, tempo=tempo

@@ -29,7 +29,7 @@ Featured Equations:
 
 from __future__ import annotations
 from pathlib import Path
-from typing import Any, Dict, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 import soundfile as sf
 import matplotlib
@@ -138,6 +138,76 @@ REEL_EQUATIONS: Dict[str, Dict[str, Any]] = {
 # 2. AUDIO SYNTHESIZERS FOR REEL EQUATIONS
 # ===========================================================================
 
+# The three equations drawn in the "math remix" reel, as it writes them.
+MATH_REMIX = {
+    "A": "3.2*exp(-0.5*floor(mod(x,4)))*(1-(2*mod(x,1)-1)**2)-1.6",
+    "B": "6*exp(-3*mod(x,4))-3+0.4*sin(20*mod(x,6))",
+    "C": ("2.6*(1-2*floor(2*mod(9*x,1))) if mod(floor(x),16)==0 else "
+          "(1.7*2*(4*x-floor(4*x+0.5)) if mod(floor(x),4)==0 else 0.9-1.8*mod(x,1))"),
+}
+# Units of x per second. B was measured in the reel: 87.1 fits 13 of the 15
+# beats of its drop, which puts the bass on 43.5 Hz. A and C bend their pitch
+# as they play, so theirs are musical choices: the same bass note.
+MATH_REMIX_RATE = {"A": 174.2, "B": 87.1, "C": 348.4}
+
+
+def build_math_remix_project(sr: int = 44100) -> Project:
+    """The drop of the "math remix" reel with every sound an equation.
+
+    The reel plays equation B under drum *samples*; here the drums are
+    equations too, on the reel's own grid: 130 BPM, kick on the beat, open
+    hat halfway, closed hat on the eighths, snare on beats two and four, a
+    build-up on equation C, half a beat of silence, then the drop. The track
+    levels were fitted to the reel, six bands by eight sixteenths, to within
+    2.5 dB on average.
+    """
+    build, drop, bar = 8, 24, 4
+    beats = build + drop
+
+    def on(start: int, per_beat: List[Any]) -> List[Optional[int]]:
+        """A pattern for the whole song: silent, then ``per_beat`` repeated."""
+        row: List[Optional[int]] = [None] * (start * bar)
+        while len(row) < beats * bar:
+            row += per_beat
+        return row[: beats * bar]
+
+    p = Project(name="Math remix", bpm=130.0, duration=round(beats * 60.0 / 130.0, 3), sr=sr, seed=7)
+    # Before the drop: equation C growing, cut half a beat early.
+    p.tracks.append(Track(
+        "build", f"(0.3+0.7*s/{build * 2})*(s<{build * 2 - 1})*({MATH_REMIX['C']})",
+        [33], gain=0.13, steps_per_beat=2, rate=MATH_REMIX_RATE["C"]))
+    # The drop: equation B, ducking for the kick at the start of each beat.
+    # B averages -2.5, a constant nobody hears but that would eat the master's
+    # headroom and thump whenever the bass starts; adding it back centres it.
+    p.tracks.append(Track(
+        "bass", f"g*min(1,0.3+(4*u)**2)*({MATH_REMIX['B']}+2.5)",
+        on(build, [33, None, None, None]), gain=0.12, steps_per_beat=bar, rate=MATH_REMIX_RATE["B"]))
+    # The reel's kick is a thump from 1 kHz down to 110 Hz; the sub is the bass's.
+    p.tracks.append(Track(
+        "kick", "g*exp(-11*u)*sin(2*pi*(110*beat*u+4.5*(1-exp(-24*u))))",
+        on(build, [36, None, None, None]), gain=0.25, steps_per_beat=bar))
+    p.tracks.append(Track(
+        "snare", "g*exp(-13*u)*(sin(2*pi*330*beat*u)+0.8*sin(2*pi*(1250*beat*u+0.6*rnd))+0.25*rnd)",
+        on(build, [None, None, None, None, 38, None, None, None]), gain=0.12, steps_per_beat=bar))
+    p.tracks.append(Track(
+        "click", "g*exp(-20*u)*sin(2*pi*(1900*beat*u+0.35*rnd))",
+        on(build, [None, None, None, 60]), gain=0.04, steps_per_beat=bar))
+    p.tracks.append(Track(
+        "hat", "g*rnd*exp(-7*u)",
+        on(build, [None, None, 46, None]), gain=0.006, steps_per_beat=bar))
+    p.tracks.append(Track(
+        "shaker", "g*rnd*exp(-24*u)",
+        on(build - 2, [42, None, 42, None]), gain=0.03, steps_per_beat=bar))
+    return p
+
+
+def build_reel_equation_project(which: str, sr: int = 44100) -> Project:
+    """One of the reel's equations on its own, exactly as it is written."""
+    p = Project(name=f"Reel equation {which}", bpm=130.0, duration=7.385, sr=sr, seed=7)
+    p.tracks.append(Track("equation", MATH_REMIX[which], None, rate=MATH_REMIX_RATE[which]))
+    return p
+
+
 def synthesize_exact_sinc_drop(
     duration: float = 8.0,
     bpm: float = 140.0,
@@ -205,7 +275,7 @@ def build_viral_math_phonk_project(
     5. Pad/Tension: #4/10 Shepard tone infinite riser
     """
 
-    # 16-step rhythmic patterns
+    # 16-step rhythmic patterns: four steps per beat, so one pattern is one bar
     # Four-on-the-floor kick
     kick_pat = [36, None, None, None, 36, None, None, None, 36, None, None, None, 36, None, None, None]
 
@@ -227,9 +297,10 @@ def build_viral_math_phonk_project(
             name="Sinc_Drop_Kick_Bass",
             equation=(
                 "g * (-1.7 + sinc(24.0 * (u - 0.12)) * 4.6 * exp(-12.0 * u) + "
-                "0.8 * exp(-6.0 * u) * sin(2.0 * pi * (48.0 + 80.0 * exp(-25.0 * u)) * t))"
+                "0.8 * exp(-6.0 * u) * sin(2.0 * pi * (48.0 * beat * u + 80.0 * beat / 25.0 * (1.0 - exp(-25.0 * u)))))"
             ),
             pattern=kick_pat,
+            steps_per_beat=4,
             gain=0.95,
             pan=0.0,
         ),
@@ -239,6 +310,7 @@ def build_viral_math_phonk_project(
                 "g * exp(-14.0 * u) * tanh(2.8 * (sin(ph) + 0.65 * sin(2.01 * ph) + 0.35 * sin(3.03 * ph)))"
             ),
             pattern=cowbell_pat,
+            steps_per_beat=4,
             gain=0.75,
             pan=0.15,
         ),
@@ -248,6 +320,7 @@ def build_viral_math_phonk_project(
                 "g * exp(-1.8 * u) * tanh(3.0 * (sin(ph) + 0.35 * sin(1.008 * ph)))"
             ),
             pattern=bass_pat,
+            steps_per_beat=4,
             gain=0.88,
             pan=-0.1,
         ),
@@ -257,6 +330,7 @@ def build_viral_math_phonk_project(
                 "g * exp(-32.0 * u) * tanh(4.5 * rnd * sin(2.0 * pi * 9200.0 * t))"
             ),
             pattern=hat_pat,
+            steps_per_beat=4,
             gain=0.45,
             pan=0.2,
         ),
@@ -266,6 +340,7 @@ def build_viral_math_phonk_project(
                 "0.25 * (sin(ph) + 0.7 * sin(2.0 * ph) + 0.4 * sin(4.0 * ph)) * (0.5 + 0.5 * sin(2.0 * pi * 0.125 * t))"
             ),
             pattern=pad_pat,
+            steps_per_beat=4,
             gain=0.55,
             pan=-0.25,
         ),

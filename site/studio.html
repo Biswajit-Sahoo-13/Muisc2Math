@@ -1,0 +1,2067 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M2M Studio - Beat-Graph Equations</title>
+<style>
+:root {
+  --bg: #0c141c;
+  --grid-minor: rgba(140, 190, 224, 0.055);
+  --grid-major: rgba(140, 190, 224, 0.13);
+  --panel: #13202c;
+  --panel-alt: #182938;
+  --well: #091017;
+  --line: #23384c;
+  --line-hi: #395978;
+  --ink: #ecf2f7;
+  --muted: #8ea6bc;
+  --dim: #5d768d;
+  --paper: #fcfdff;
+  --paper-axis: #0f172a;
+  --accent: #2dd4bf;
+  --accent-ink: #04211c;
+  --kick: #e11d48;
+  --bass: #0284c7;
+  --lead: #059669;
+  --perc: #d97706;
+  --master: #4338ca;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { min-height: 100%; }
+
+body {
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-minor) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px);
+  background-size: 28px 28px, 28px 28px, 112px 112px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, select, input, textarea { font-family: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.num { font-variant-numeric: tabular-nums; font-family: var(--mono); }
+
+.shell { max-width: 1560px; margin: 0 auto; padding: 16px 20px 44px; }
+
+/* Header */
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 36px; height: 36px; border-radius: 8px;
+  background: var(--well); border: 1px solid var(--line-hi);
+  display: grid; place-items: center; font-family: var(--mono);
+  font-weight: 700; color: var(--accent); font-size: 14px;
+}
+.brand h1 { font-size: 16.5px; font-weight: 700; letter-spacing: -0.015em; }
+.brand p { font-size: 12.5px; color: var(--muted); }
+.top-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill-status {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 12px; color: var(--muted);
+  background: var(--well); border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 11px;
+}
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.status-dot.ok { background: var(--accent); box-shadow: 0 0 8px rgba(45, 212, 191, 0.65); }
+.status-dot.err { background: var(--kick); }
+
+/* Controls Deck */
+.workbench {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+@media (max-width: 1020px) { .workbench { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 15px;
+}
+
+.dropzone {
+  border: 1.5px dashed var(--line-hi);
+  border-radius: 8px;
+  padding: 13px 15px;
+  background: var(--well);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap;
+  transition: border-color .14s, background .14s;
+}
+.dropzone.drag { border-color: var(--accent); background: rgba(45, 212, 191, 0.08); }
+.drop-title { font-weight: 600; font-size: 14px; }
+.drop-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--panel-alt); border: 1px solid var(--line-hi);
+  border-radius: 7px; padding: 7px 13px; font-size: 13px; font-weight: 600;
+  color: var(--ink); transition: border-color .12s, color .12s, background .12s;
+  text-decoration: none; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); color: var(--accent-ink); }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.btn.xs { padding: 3px 8px; font-size: 11.5px; }
+.btn.solo-on { background: rgba(45, 212, 191, 0.16); border-color: var(--accent); color: var(--accent); }
+.btn.mute-on { background: rgba(225, 29, 72, 0.16); border-color: var(--kick); color: #fda4af; }
+
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.field-lbl { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+select {
+  background: var(--well); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 9px; font-size: 12.5px;
+}
+
+.msg {
+  font-size: 12.5px; color: var(--muted);
+  margin-top: 10px; padding: 7px 10px;
+  background: var(--well); border: 1px solid var(--line); border-radius: 6px;
+}
+.msg.err { color: #fda4af; border-color: rgba(225, 29, 72, 0.45); background: rgba(225, 29, 72, 0.08); }
+.msg.ok { color: #a7f3d0; border-color: rgba(45, 212, 191, 0.35); }
+
+/* Transport & Metrics */
+.transport-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-switch {
+  display: inline-flex; background: var(--well); border: 1px solid var(--line);
+  border-radius: 7px; padding: 2px;
+}
+.seg-switch button {
+  background: transparent; border: none; padding: 5px 10px;
+  font-size: 12px; font-weight: 600; color: var(--muted); border-radius: 5px;
+}
+.seg-switch button.on { background: var(--panel-alt); color: var(--accent); }
+.seg-switch button:disabled { opacity: 0.38; cursor: not-allowed; }
+
+.scrub-wrap { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.scrub-wrap input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+.time-readout { font-size: 12.5px; color: var(--ink); min-width: 132px; text-align: right; }
+
+.metrics-strip {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px; margin-top: 12px;
+}
+@media (max-width: 680px) { .metrics-strip { grid-template-columns: repeat(2, 1fr); } }
+.metric-box {
+  background: var(--well); border: 1px solid var(--line);
+  border-radius: 7px; padding: 7px 9px;
+}
+.metric-box .k { font-size: 11px; color: var(--dim); }
+.metric-box .v { font-size: 14.5px; font-weight: 700; color: var(--ink); margin-top: 1px; }
+
+/* Beat Timeline */
+.daw-strip {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 15px;
+  margin-bottom: 14px;
+}
+.daw-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.daw-head h2 { font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.tag {
+  font-family: var(--mono); font-size: 11.5px;
+  padding: 2px 8px; border-radius: 5px;
+  background: var(--well); border: 1px solid var(--line); color: var(--muted);
+}
+#timelineCanvas {
+  width: 100%; height: 116px; display: block;
+  background: var(--well); border: 1px solid var(--line); border-radius: 7px; cursor: pointer;
+}
+
+/* Section Header above graphs */
+.graphs-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px; margin-bottom: 10px;
+}
+.graphs-toolbar h2 { font-size: 14px; font-weight: 600; color: var(--ink); }
+
+/* Desmos Paper Graph Cards */
+.graphs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+@media (max-width: 980px) { .graphs-grid { grid-template-columns: 1fr; } }
+
+.graph-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.graph-card.wide { grid-column: 1 / -1; }
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap;
+}
+.card-title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+.card-title { font-size: 14.5px; font-weight: 700; }
+.card-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.paper-wrap {
+  position: relative;
+  background: var(--paper);
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.8), 0 4px 14px rgba(0,0,0,0.28);
+}
+.graph-canvas { width: 100%; height: 224px; display: block; cursor: crosshair; }
+.paper-hud {
+  position: absolute; top: 8px; right: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cbd5e1; border-radius: 5px; padding: 2px 8px;
+  color: #1e293b; font-family: var(--mono); font-size: 11px;
+  pointer-events: none;
+}
+
+/* Piecewise Equations */
+.eq-box {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-family: var(--mono);
+  font-size: 12px;
+  max-height: 215px;
+  overflow-y: auto;
+}
+.eq-header-line {
+  display: flex; align-items: center; justify-content: space-between;
+  color: var(--muted); margin-bottom: 6px; font-size: 11.5px; gap: 8px; flex-wrap: wrap;
+}
+.part-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border-left: 2px solid transparent;
+}
+.part-row.active {
+  background: rgba(45, 212, 191, 0.14);
+  border-left-color: var(--accent);
+}
+.part-formula { color: #e2e8f0; word-break: break-word; }
+.part-cond { color: #7dd3fc; white-space: nowrap; font-size: 11.5px; }
+.part-note { color: var(--accent); font-size: 11px; margin-left: 6px; }
+
+/* Inline Equation Editor */
+.editor-pane {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  background: #070d13;
+  border: 1px solid var(--line-hi);
+  border-radius: 8px;
+  padding: 10px;
+}
+.editor-pane.open { display: flex; }
+.editor-help { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+.editor-help code { color: #7dd3fc; font-family: var(--mono); }
+.snippet-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.editor-pane textarea {
+  width: 100%; min-height: 124px;
+  background: #04080d; border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 10px;
+  font-family: var(--mono); font-size: 12px; color: #a7f3d0;
+  resize: vertical; line-height: 1.5;
+}
+.editor-err { font-size: 12px; color: #fda4af; display: none; }
+.editor-err.show { display: block; }
+
+/* Deep RES & Combined Sheet Footer */
+.footer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 920px) { .footer-grid { grid-template-columns: 1fr; } }
+pre.sheet {
+  background: var(--well); border: 1px solid var(--line); border-radius: 8px;
+  padding: 11px; font-family: var(--mono); font-size: 12px; color: #cbd5e1;
+  max-height: 270px; overflow: auto; white-space: pre-wrap; margin-top: 10px;
+}
+.pillars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+@media (max-width: 560px) { .pillars { grid-template-columns: repeat(2, 1fr); } }
+.pillar { background: var(--well); border: 1px solid var(--line); border-radius: 7px; padding: 8px; }
+.pillar .bar { height: 5px; background: #1e293b; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+.pillar .bar > i { display: block; height: 100%; background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">f(x)</div>
+      <div>
+        <h1>M2M Beat-Graph Equation Studio</h1>
+        <p>Decompose any song into piecewise wave equations and synchronized coordinate graphs</p>
+      </div>
+    </div>
+    <div class="top-links">
+      <span class="pill-status"><span id="srvDot" class="status-dot"></span><span id="srvTxt">Checking server...</span></span>
+      <a class="btn sm primary" href="beat.html">Beat Equations</a>
+      <a class="btn sm" href="/site/index.html" target="_blank" rel="noopener">Bytebeat Player</a>
+    </div>
+  </header>
+
+  <section class="workbench" aria-label="Upload and Transport">
+    <div class="panel">
+      <div id="dropzone" class="dropzone">
+        <div>
+          <div class="drop-title" id="fileLabel">Drop any song here (.mp3, .wav, .flac, .ogg, .m4a)</div>
+          <div class="drop-sub">Decoded in-browser and split across beat roles without transient smearing</div>
+        </div>
+        <label class="btn primary" for="fileInput">Upload Song</label>
+        <input id="fileInput" type="file" accept="audio/*,video/*" hidden>
+      </div>
+      <div class="row">
+        <span class="field-lbl">Built-in demos:</span>
+        <button class="btn sm" type="button" data-demo="retro_funk">Retro Funk EDM</button>
+        <button class="btn sm" type="button" data-demo="sinc_drop">Sinc Drop</button>
+        <button class="btn sm" type="button" data-demo="edm_remix">Math Remix (130 BPM)</button>
+        <button class="btn sm" type="button" data-demo="metre_lost">Metre - Lost</button>
+        <button class="btn sm" type="button" data-demo="mona_lisa">MONA LISA</button>
+      </div>
+      <div class="row">
+        <label class="field-lbl">Mode
+          <select id="modeSel">
+            <option value="practical" selected>Practical RES</option>
+            <option value="research">Research RES</option>
+            <option value="legacy">Beat Sketch (Legacy)</option>
+          </select>
+        </label>
+        <label class="field-lbl">Genre
+          <select id="genreSel">
+            <option value="auto" selected>Auto Detect</option>
+            <option value="edm">Electric EDM</option>
+            <option value="funk">Funk / Groove</option>
+            <option value="retro">Retro / Chiptune</option>
+            <option value="acoustic">Acoustic / Vocal</option>
+          </select>
+        </label>
+        <label class="field-lbl">Clip length
+          <select id="durSel">
+            <option value="6">6 s</option>
+            <option value="10" selected>10 s</option>
+            <option value="15">15 s</option>
+            <option value="24">24 s</option>
+          </select>
+        </label>
+        <button id="reanalyzeBtn" class="btn sm" type="button" disabled>Re-Extract</button>
+      </div>
+      <div id="statusMsg" class="msg">Upload a song or choose a built-in demo to generate its beat equations and live graphs.</div>
+    </div>
+
+    <div class="panel">
+      <div class="transport-row">
+        <button id="playBtn" class="btn primary" type="button" disabled>Play Graphs</button>
+        <button id="stopBtn" class="btn" type="button" disabled>Stop</button>
+        <div class="seg-switch" role="group" aria-label="Audio Source">
+          <button id="srcMathBtn" class="on" type="button" data-src="math">Math Mix</button>
+          <button id="srcOrigBtn" type="button" data-src="orig">Original</button>
+          <button id="srcResBtn" type="button" data-src="res" disabled>RES Fit</button>
+        </div>
+        <div class="seg-switch" role="group" aria-label="Graph Zoom">
+          <button id="viewBeatBtn" class="on" type="button" data-view="beat">Beat View</button>
+          <button id="viewCycleBtn" type="button" data-view="cycle">Cycle Zoom</button>
+        </div>
+      </div>
+      <div class="scrub-wrap">
+        <input id="scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Playback position" disabled>
+        <span id="timeReadout" class="time-readout num">t=0.00s | x=0.00</span>
+      </div>
+      <div class="metrics-strip">
+        <div class="metric-box"><div class="k">Tempo</div><div id="mBpm" class="v num">-</div></div>
+        <div class="metric-box"><div class="k">Genre</div><div id="mGenre" class="v num">-</div></div>
+        <div class="metric-box"><div class="k">Onset Sync</div><div id="mOnset" class="v num">-</div></div>
+        <div class="metric-box"><div class="k">Spectral LSD</div><div id="mLsd" class="v num">-</div></div>
+        <div class="metric-box"><div class="k">Wave Corr</div><div id="mCorr" class="v num">-</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="daw-strip">
+    <div class="daw-head">
+      <h2>Beat Arrangement Timeline (click anywhere to seek)</h2>
+      <span id="timelineInfo" class="tag">0 beats</span>
+    </div>
+    <canvas id="timelineCanvas" width="1400" height="116"></canvas>
+  </section>
+
+  <div class="graphs-toolbar">
+    <h2>Piecewise Beat Graphs &amp; Live Formula Synthesis</h2>
+    <button id="addCustomBtn" class="btn sm" type="button">+ New Equation Graph</button>
+  </div>
+  <section id="graphsGrid" class="graphs-grid"></section>
+
+  <section class="footer-grid">
+    <div class="panel">
+      <div class="card-head">
+        <span class="card-title">Deep RES Exact Fit &amp; 4-Pillar Benchmark</span>
+        <div class="card-actions">
+          <select id="resPresetSel" aria-label="RES Preset">
+            <option value="fast">Fast (2 iters)</option>
+            <option value="standard" selected>Standard (6 iters)</option>
+            <option value="full">Full (8 + TRF + Polish)</option>
+          </select>
+          <button id="runResBtn" class="btn sm primary" type="button" disabled>Run RES Fit</button>
+        </div>
+      </div>
+      <p class="msg" id="resStatus">Runs the damped-cosine, harmonic-string, and noise hypothesis tournament (auto non-HPSS for Retro, Funk, and EDM).</p>
+      <div id="resPillars" class="pillars" style="display:none"></div>
+      <pre id="resEqSheet" class="sheet" style="display:none"></pre>
+    </div>
+
+    <div class="panel">
+      <div class="card-head">
+        <span class="card-title">Combined Multi-Part Equation Sheet</span>
+        <div class="card-actions">
+          <button id="dlEqBtn" class="btn sm" type="button" disabled>Download .txt</button>
+          <button id="dlJsonBtn" class="btn sm" type="button" disabled>Export .json</button>
+          <button id="dlWavBtn" class="btn sm" type="button" disabled>Export Mix .wav</button>
+        </div>
+      </div>
+      <pre id="fullEqSheet" class="sheet">Upload a track or load a built-in demo above to inspect its multi-part piecewise equations.</pre>
+    </div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+const TRACK_COLORS = {
+  kick: "#e11d48",
+  bass: "#0284c7",
+  lead: "#059669",
+  perc: "#d97706",
+  custom: "#7c3aed",
+  master: "#4338ca",
+};
+
+const state = {
+  wavBytes: null,
+  rawFileBytes: null,
+  clipName: "track.wav",
+  data: null,
+  resData: null,
+  audioCtx: null,
+  buffers: {},
+  gains: {},
+  sources: {},
+  playing: false,
+  playStartCtx: 0,
+  playOffset: 0,
+  audioSource: "math",
+  viewMode: "beat",
+  soloId: null,
+  muted: {},
+  zoomBeats: 4.0,
+  hoverX: {},
+  rafId: 0,
+};
+
+// ---------------- Math Recursive-Descent Compiler & Piecewise Condition Engine ----------------
+const MATH_FUNCS = {
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  asin: Math.asin,
+  acos: Math.acos,
+  atan: Math.atan,
+  arctan: Math.atan,
+  arcsin: Math.asin,
+  arccos: Math.acos,
+  cot: (v) => {
+    const s = Math.sin(v);
+    return Math.cos(v) / (Math.abs(s) < 1e-7 ? (s < 0 ? -1e-7 : 1e-7) : s);
+  },
+  sec: (v) => 1 / (Math.cos(v) || 1e-7),
+  csc: (v) => 1 / (Math.sin(v) || 1e-7),
+  tanh: Math.tanh,
+  sinh: Math.sinh,
+  cosh: Math.cosh,
+  exp: (v) => Math.exp(Math.max(-60, Math.min(20, v))),
+  ln: (v) => Math.log(Math.max(1e-12, v)),
+  log: (v) => Math.log10(Math.max(1e-12, v)),
+  log2: (v) => Math.log2(Math.max(1e-12, v)),
+  sqrt: (v) => Math.sqrt(Math.max(0, v)),
+  abs: Math.abs,
+  floor: Math.floor,
+  ceil: Math.ceil,
+  round: Math.round,
+  sign: Math.sign,
+  mod: (a, b) => (b === 0 ? 0 : ((a % b) + b) % b),
+  sinc: (v) => (Math.abs(v) < 1e-7 ? 1.0 : Math.sin(Math.PI * v) / (Math.PI * v)),
+  min: Math.min,
+  max: Math.max,
+  pow: Math.pow,
+  clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+  step: (v) => (v >= 0 ? 1 : 0),
+  u: (v) => (v >= 0 ? 1 : 0), // only used as function u(x - x0) if called; bare u is tau
+};
+
+const MATH_CONSTS = {
+  pi: Math.PI,
+  PI: Math.PI,
+  e: Math.E,
+  E: Math.E,
+  phi: (1 + Math.sqrt(5)) / 2,
+};
+
+function stripFormulaDecorations(raw) {
+  let s = String(raw || "").trim();
+  s = s.replace(/\s*#.*$/, ""); // trailing comment
+  s = s.replace(/\s*\[[^\]\n]+\]\s*$/, ""); // trailing [Note]
+  s = s.replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/π/g, "pi");
+  // Split optional `formula if condition`
+  let condStr = null;
+  const ifMatch = s.match(/^(.*?)\s+\bif\b\s+(.+)$/i);
+  if (ifMatch) {
+    s = ifMatch[1].trim();
+    condStr = ifMatch[2].trim();
+  }
+  // Strip LHS `y =`, `y_kick(x) =`, `f(x) =`
+  s = s.replace(/^[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\([^)]*\))?\s*=\s*/, "").trim();
+  return { expr: s || "0", condStr };
+}
+
+function tokenizeMath(src) {
+  const tokens = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9.]/.test(ch)) {
+      const m = src.slice(i).match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+      if (!m) throw new Error(`Invalid number near "${src.slice(i, i + 10)}"`);
+      tokens.push({ t: "num", v: parseFloat(m[0]) });
+      i += m[0].length;
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      const m = src.slice(i).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
+      const id = m[0];
+      if (id === "mod") {
+        // Disambiguate mod(a,b) vs infix `a mod b`
+        let k = i + id.length;
+        while (k < src.length && /\s/.test(src[k])) k++;
+        tokens.push({ t: src[k] === "(" ? "id" : "mod", v: id });
+      } else {
+        tokens.push({ t: "id", v: id });
+      }
+      i += id.length;
+      continue;
+    }
+    if ("+-*/%^(),|".includes(ch)) {
+      tokens.push({ t: ch, v: ch });
+      i++;
+      continue;
+    }
+    throw new Error(`Unsupported symbol "${ch}" in expression`);
+  }
+  // Insert implicit multiplication (e.g. 2pi, 2sin(x), 3(x+1), (a)(b), t sin(x))
+  const out = [];
+  const isAtomEnd = (tok, nextTok) => {
+    if (!tok) return false;
+    if (tok.t === "num" || tok.t === ")") return true;
+    if (tok.t === "id") {
+      const isFunc = tok.v in MATH_FUNCS && !(tok.v in MATH_CONSTS) && tok.v !== "t" && tok.v !== "x" && tok.v !== "tau";
+      if (nextTok && nextTok.t === "(" && isFunc) return false;
+      return true;
+    }
+    return false;
+  };
+  const isAtomStart = (tok) => tok && (tok.t === "num" || tok.t === "id" || tok.t === "(");
+
+  // Also expand balanced |...| -> abs(...) when unambiguous? Wait: handle unary/bracket `|` in parser instead.
+  for (let k = 0; k < tokens.length; k++) {
+    const cur = tokens[k];
+    const nxt = tokens[k + 1];
+    out.push(cur);
+    if (nxt && isAtomEnd(cur, nxt) && isAtomStart(nxt)) {
+      // Edge case: `(a) mod b` -> handled because `mod` has type "mod", not "id"
+      out.push({ t: "*", v: "*" });
+    }
+  }
+  return out;
+}
+
+function compileFormula(rawExpr) {
+  const { expr } = stripFormulaDecorations(rawExpr);
+  const tokens = tokenizeMath(expr);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const next = () => tokens[pos++];
+
+  function parseExpr() {
+    let fn = parseTerm();
+    while (peek() && (peek().t === "+" || peek().t === "-")) {
+      const op = next().t;
+      const rhs = parseTerm();
+      const lhs = fn;
+      fn = op === "+"
+        ? (c) => lhs(c) + rhs(c)
+        : (c) => lhs(c) - rhs(c);
+    }
+    return fn;
+  }
+
+  function parseTerm() {
+    let fn = parseSigned();
+    while (peek() && (peek().t === "*" || peek().t === "/" || peek().t === "%" || peek().t === "mod")) {
+      const op = next().t;
+      const rhs = parseSigned();
+      const lhs = fn;
+      if (op === "*") fn = (c) => lhs(c) * rhs(c);
+      else if (op === "/") fn = (c) => { const d = rhs(c); return d === 0 ? 0 : lhs(c) / d; };
+      else fn = (c) => { const b = rhs(c); return b === 0 ? 0 : ((lhs(c) % b) + b) % b; };
+    }
+    return fn;
+  }
+
+  function parseSigned() {
+    if (peek() && (peek().t === "+" || peek().t === "-")) {
+      const op = next().t;
+      const inner = parseSigned();
+      return op === "-" ? (c) => -inner(c) : inner;
+    }
+    return parsePower();
+  }
+
+  function parsePower() {
+    const base = parsePrimary();
+    if (peek() && peek().t === "^") {
+      next();
+      const expFn = parseSigned();
+      return (c) => Math.pow(base(c), expFn(c));
+    }
+    return base;
+  }
+
+  function parsePrimary() {
+    const tok = peek();
+    if (!tok) throw new Error("Unexpected end of formula");
+    if (tok.t === "num") {
+      next();
+      const v = tok.v;
+      return () => v;
+    }
+    if (tok.t === "(") {
+      next();
+      const inner = parseExpr();
+      if (!peek() || peek().t !== ")") throw new Error("Missing closing ')'");
+      next();
+      return inner;
+    }
+    if (tok.t === "|") {
+      next();
+      const inner = parseExpr();
+      if (!peek() || peek().t !== "|") throw new Error("Missing closing '|'");
+      next();
+      return (c) => Math.abs(inner(c));
+    }
+    if (tok.t === "id") {
+      const name = next().v;
+      // Function call?
+      if (peek() && peek().t === "(" && name in MATH_FUNCS) {
+        next();
+        const args = [];
+        if (peek() && peek().t !== ")") {
+          args.push(parseExpr());
+          while (peek() && peek().t === ",") {
+            next();
+            args.push(parseExpr());
+          }
+        }
+        if (!peek() || peek().t !== ")") throw new Error(`Missing ')' after ${name}(`);
+        next();
+        const fn = MATH_FUNCS[name];
+        return (c) => fn(...args.map((a) => a(c)));
+      }
+      if (name in MATH_CONSTS) {
+        const cv = MATH_CONSTS[name];
+        return () => cv;
+      }
+      if (name === "t" || name === "s") return (c) => c.t;
+      if (name === "tau" || name === "u") return (c) => c.tau;
+      if (name === "x") return (c) => c.x;
+      if (name === "rnd") return (c) => c.rnd;
+      if (name === "step_s") return (c) => c.step_s;
+      throw new Error(`Unknown symbol "${name}". Use variables t, tau (or u), x, rnd.`);
+    }
+    throw new Error(`Unexpected token "${tok.v}"`);
+  }
+
+  const root = parseExpr();
+  if (pos < tokens.length) {
+    throw new Error(`Unexpected trailing "${tokens[pos].v}"`);
+  }
+  return (t, tau, x, rnd, stepS) => {
+    const v = root({ t, tau, x, rnd, step_s: stepS });
+    return Number.isFinite(v) ? v : 0;
+  };
+}
+
+function parseConditionSpans(condStr, defaultSpans, totalSteps, defaultSubdiv) {
+  if (!condStr) return { spans: defaultSpans, subdiv: defaultSubdiv, label: null };
+  const s = condStr.trim();
+  const lo = s.toLowerCase();
+  if (lo === "always" || lo === "all" || lo === "true" || lo === "everywhere") {
+    return { spans: [[0, Math.max(1, totalSteps)]], subdiv: defaultSubdiv, label: "always" };
+  }
+
+  // `floor(K*x) in {2, [5,7), 10}` or `floor(x) in {...}` or `floor(K*x) == 4`
+  const subMatch = s.match(/^floor\(\s*(?:(\d+)\s*\*\s*)?x\s*\)\s*(.*)$/i);
+  if (subMatch) {
+    const subdiv = subMatch[1] ? Math.max(1, parseInt(subMatch[1], 10)) : 1;
+    const maxS = Math.max(1, Math.round((totalSteps / defaultSubdiv) * subdiv));
+    const tail = subMatch[2].trim();
+
+    // `mod M == R` or `mod M in {0, 2}`
+    const modEq = tail.match(/^mod\s+(\d+)\s*(?:==|=)\s*(\d+)/i);
+    if (modEq) {
+      const m = Math.max(1, parseInt(modEq[1], 10));
+      const r = ((parseInt(modEq[2], 10) % m) + m) % m;
+      const spans = [];
+      for (let k = r; k < maxS; k += m) spans.push([k, k + 1]);
+      return { spans: spans.length ? spans : [[0, maxS]], subdiv, label: s };
+    }
+    const modIn = tail.match(/^mod\s+(\d+)\s+in\s+\{([^}]+)\}/i);
+    if (modIn) {
+      const m = Math.max(1, parseInt(modIn[1], 10));
+      const rems = new Set(modIn[2].split(",").map(v => ((parseInt(v.trim(), 10) % m) + m) % m).filter(Number.isFinite));
+      const spans = [];
+      for (let k = 0; k < maxS; k++) if (rems.has(k % m)) spans.push([k, k + 1]);
+      return { spans: spans.length ? spans : [[0, maxS]], subdiv, label: s };
+    }
+
+    // `== N`
+    const eqM = tail.match(/^(?:==|=)\s*(\d+)/);
+    if (eqM) {
+      const idx = parseInt(eqM[1], 10);
+      return { spans: [[idx, idx + 1]], subdiv, label: s };
+    }
+
+    // `in {2, [5,7), 9, ...}`
+    const inM = tail.match(/^in\s+\{([^}]+)\}/i);
+    if (inM) {
+      const spans = [];
+      for (const tok of inM[1].matchAll(/\[\s*(\d+)\s*,\s*(\d+)\s*\)|(\d+)/g)) {
+        if (tok[1] != null) {
+          const a = parseInt(tok[1], 10), b = parseInt(tok[2], 10);
+          if (b > a) spans.push([a, b]);
+        } else if (tok[3] != null) {
+          const v = parseInt(tok[3], 10);
+          spans.push([v, v + 1]);
+        }
+      }
+      if (spans.length) return { spans, subdiv, label: s };
+    }
+  }
+
+  // `x mod M < K` or simple `x in [a, b)`
+  const xRange = s.match(/^x\s+in\s+\[\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)/i);
+  if (xRange) {
+    const a = Math.round(parseFloat(xRange[1]) * defaultSubdiv);
+    const b = Math.round(parseFloat(xRange[2]) * defaultSubdiv);
+    if (b > a) return { spans: [[a, b]], subdiv: defaultSubdiv, label: s };
+  }
+
+  return { spans: defaultSpans, subdiv: defaultSubdiv, label: s };
+}
+
+function formatSpansCondition(subdiv, spans) {
+  if (!spans || !spans.length) return "never";
+  const prefix = subdiv === 1 ? "floor(x)" : `floor(${subdiv}*x)`;
+  if (spans.length === 1 && spans[0][1] === spans[0][0] + 1) return `${prefix} == ${spans[0][0]}`;
+  const tokens = spans.slice(0, 8).map(([a, b]) => (b === a + 1 ? `${a}` : `[${a},${b})`));
+  if (spans.length > 8) tokens.push("...");
+  return `${prefix} in {${tokens.join(", ")}}`;
+}
+
+function effectiveBeatS(data) {
+  return data && data.beat_s > 0 ? data.beat_s : 1.0;
+}
+
+function isTimeDomainData(data) {
+  return Boolean(data && !(data.beat_s > 0));
+}
+
+function evalResPartSample(pt, tSec) {
+  const a = Number(pt.amplitude || 0);
+  if (!(a > 0)) return 0;
+  const decay = Number(pt.envelope_decay || 0);
+  const st = pt.start_time != null ? Number(pt.start_time) : 0;
+  const dur = state.data ? Number(state.data.duration || 10) : 10;
+  const et = pt.end_time != null ? Number(pt.end_time) : dur;
+  const holdS = decay > 0 ? Math.min(1.5, Math.log(100.0) / decay) : 0.25;
+  if (tSec < st - 0.03 || tSec > et + holdS + 0.03) return 0;
+  const att = tSec < st ? Math.max(0, Math.min(1, (tSec - (st - 0.03)) / 0.03)) : 1.0;
+  const rel = tSec > et + holdS ? Math.max(0, Math.min(1, (tSec - (et + holdS)) / 0.03)) : 0.0;
+  const mask = att * (1.0 - rel);
+  const model = pt.model || "damped";
+  if (model === "filtered_noise" || model === "lpc_noise") {
+    return a * mask * Math.sin(12989.3 * tSec) * Math.cos(7823.7 * tSec);
+  }
+  const f = Number(pt.frequency || 0);
+  const t0 = Number(pt.envelope_t0 || 0);
+  const phi = Number(pt.phase || 0);
+  const env = Math.exp(-decay * Math.max(tSec - t0, 0));
+  return a * mask * env * Math.cos(2 * Math.PI * f * tSec - phi);
+}
+
+function formatResPart(pt) {
+  if (pt.formula && pt.condition) return pt;
+  const a = Number(pt.amplitude || 0);
+  const f = Number(pt.frequency || 0);
+  const lam = Number(pt.envelope_decay || 0);
+  const t0 = Number(pt.envelope_t0 || 0);
+  const phi = Number(pt.phase || 0);
+  const model = String(pt.model || "damped");
+  const st = pt.start_time != null ? Number(pt.start_time) : 0;
+  const dur = state.data ? Number(state.data.duration || 10) : 10;
+  const et = pt.end_time != null ? Number(pt.end_time) : dur;
+  let formula;
+  let evalExpr;
+  if (model === "filtered_noise" || model === "lpc_noise") {
+    formula = `${a.toFixed(5)} * noise_${model}(t)`;
+    evalExpr = `${a.toFixed(5)} * rnd`;
+  } else if (lam === 0) {
+    formula = `${a.toFixed(5)} * cos(2*pi*${f.toFixed(3)}*t - ${phi.toFixed(4)})`;
+    evalExpr = formula;
+  } else {
+    formula = `${a.toFixed(5)} * exp(-${lam.toFixed(4)}*(t - ${t0.toFixed(4)})) * cos(2*pi*${f.toFixed(3)}*t - ${phi.toFixed(4)})`;
+    evalExpr = `${a.toFixed(5)} * exp(-${lam.toFixed(4)}*max(0, t - ${t0.toFixed(4)})) * cos(2*pi*${f.toFixed(3)}*t - ${phi.toFixed(4)})`;
+  }
+  return {
+    formula,
+    eval_expr: evalExpr,
+    condition: pt.condition || `t in [${st.toFixed(3)}, ${et.toFixed(3)}]`,
+    note: pt.note || model,
+  };
+}
+
+function evalGraphAtSample(graph, tSec, beatS, t0, isAudio) {
+  if (graph.timbre === "res_analytic") {
+    let sum = 0;
+    const parts = graph.parts || [];
+    const safeStep = graph.step_s || 0.25;
+    const stepIdx = Math.floor(tSec / safeStep);
+    for (let i = 0; i < parts.length; i++) {
+      const pt = parts[i];
+      if (pt._fn) {
+        const spans = pt.spans || [[0, 999999]];
+        for (let j = 0; j < spans.length; j++) {
+          if (stepIdx >= spans[j][0] && stepIdx < spans[j][1]) {
+            const tau = Math.max(0, tSec - spans[j][0] * safeStep);
+            const rnd = isAudio
+              ? Math.sin(12989.3 * tSec) * Math.cos(7823.7 * tSec)
+              : Math.sin(370.0 * tSec + 0.5) * Math.cos(211.0 * tSec);
+            sum += pt._fn(tSec, tau, tSec, rnd, safeStep);
+            break;
+          }
+        }
+      } else {
+        sum += evalResPartSample(pt, tSec);
+      }
+    }
+    return { y: sum, partIndex: parts.length ? 0 : -1 };
+  }
+  const safeBeat = beatS > 0 ? beatS : 1.0;
+  const x = (tSec - t0) / safeBeat;
+  const subdiv = graph.subdiv || 4;
+  const stepPos = subdiv * x;
+  const stepIdx = Math.floor(stepPos);
+  const stepS = graph.step_s || safeBeat / subdiv;
+  for (let i = 0; i < graph.parts.length; i++) {
+    const pt = graph.parts[i];
+    const spans = pt.spans || [];
+    for (let j = 0; j < spans.length; j++) {
+      const s0 = spans[j][0], s1 = spans[j][1];
+      if (stepIdx >= s0 && stepIdx < s1) {
+        const tau = Math.max(0, (stepPos - s0) * stepS);
+        if (!pt._fn) pt._fn = compileFormula(pt.eval_expr || pt.formula);
+        const rnd = isAudio
+          ? Math.sin(12989.3 * tSec) * Math.cos(7823.7 * tSec)
+          : Math.sin(370.0 * tSec + 0.5) * Math.cos(211.0 * tSec);
+        return { y: pt._fn(tSec, tau, x, rnd, stepS), partIndex: i };
+      }
+    }
+  }
+  return { y: 0, partIndex: -1 };
+}
+
+function evalMasterAtSample(tSec, beatS, t0, isAudio) {
+  if (!state.data) return 0;
+  let sum = 0;
+  for (const g of state.data.graphs) {
+    if (state.muted[g.id]) continue;
+    if (state.soloId && state.soloId !== g.id) continue;
+    sum += evalGraphAtSample(g, tSec, beatS, t0, isAudio).y;
+  }
+  return sum;
+}
+
+// ---------------- Audio Decoding & WAV Encoding (mono 22050 Hz PCM16) ----------------
+function encodeWavMono22050(floatSamples, sr = 22050) {
+  const n = floatSamples.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const putStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  putStr(0, "RIFF");
+  v.setUint32(4, 36 + n * 2, true);
+  putStr(8, "WAVE");
+  putStr(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true);
+  v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  putStr(36, "data");
+  v.setUint32(40, n * 2, true);
+  let off = 44;
+  for (let i = 0; i < n; i++, off += 2) {
+    const s = Math.max(-1, Math.min(1, floatSamples[i]));
+    v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Uint8Array(buf);
+}
+
+async function decodeFileToWavBytes(arrayBuf, maxSec) {
+  const tmpCtx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const decoded = await tmpCtx.decodeAudioData(arrayBuf.slice(0));
+    const dur = Math.min(decoded.duration, maxSec);
+    const outSr = 22050;
+    const outLen = Math.max(1024, Math.floor(dur * outSr));
+    const off = new OfflineAudioContext(1, outLen, outSr);
+    const src = off.createBufferSource();
+    // Slice ONLY the required prefix when mixing down so multi-minute lossless songs stay lightweight
+    const sliceLen = Math.min(decoded.length, Math.ceil((dur + 0.25) * decoded.sampleRate));
+    const monoBuf = off.createBuffer(1, sliceLen, decoded.sampleRate);
+    const outCh = monoBuf.getChannelData(0);
+    const nCh = decoded.numberOfChannels;
+    for (let c = 0; c < nCh; c++) {
+      const ch = decoded.getChannelData(c);
+      for (let i = 0; i < sliceLen; i++) outCh[i] += ch[i] / nCh;
+    }
+    src.buffer = monoBuf;
+    src.connect(off.destination);
+    src.start(0);
+    const rendered = await off.startRendering();
+    return encodeWavMono22050(rendered.getChannelData(0), outSr);
+  } finally {
+    tmpCtx.close().catch(() => {});
+  }
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function decodeB64Wav(ctx, b64) {
+  return await ctx.decodeAudioData(b64ToBytes(b64).buffer);
+}
+
+function ensureAudioCtx() {
+  if (!state.audioCtx) {
+    state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (state.audioCtx.state === "suspended") state.audioCtx.resume();
+  return state.audioCtx;
+}
+
+// ---------------- Playback Engine (cycle-free stopPlayback / getRawElapsedSec) ----------------
+function getRawElapsedSec() {
+  if (!state.data) return 0;
+  if (!state.playing || !state.audioCtx) return state.playOffset;
+  return Math.max(0, state.audioCtx.currentTime - state.playStartCtx);
+}
+
+function applyMixGains() {
+  if (!state.data || !state.audioCtx) return;
+  const isMath = state.audioSource === "math";
+  for (const g of state.data.graphs) {
+    const gn = state.gains[g.id];
+    if (!gn) continue;
+    let on = isMath && !state.muted[g.id];
+    if (on && state.soloId && state.soloId !== g.id) on = false;
+    gn.gain.setTargetAtTime(on ? 1.0 : 0.0, state.audioCtx.currentTime, 0.01);
+  }
+  if (state.gains.orig) {
+    state.gains.orig.gain.setTargetAtTime(state.audioSource === "orig" ? 1.0 : 0.0, state.audioCtx.currentTime, 0.01);
+  }
+  if (state.gains.res) {
+    state.gains.res.gain.setTargetAtTime(state.audioSource === "res" ? 1.0 : 0.0, state.audioCtx.currentTime, 0.01);
+  }
+}
+
+function stopPlayback(resetPos = false, skipDraw = false) {
+  const elapsed = getRawElapsedSec();
+  state.playing = false;
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = 0;
+  }
+  for (const k of Object.keys(state.sources)) {
+    try { state.sources[k].stop(); } catch (_) {}
+  }
+  state.sources = {};
+  const maxDur = state.data ? state.data.duration : elapsed;
+  state.playOffset = resetPos ? 0 : Math.min(elapsed, Math.max(0, maxDur - 0.01));
+  $("playBtn").textContent = "Play Graphs";
+  if (!skipDraw && state.data) renderAllVisuals();
+}
+
+function startPlayback() {
+  if (!state.data) return;
+  const ctx = ensureAudioCtx();
+  for (const k of Object.keys(state.sources)) {
+    try { state.sources[k].stop(); } catch (_) {}
+  }
+  state.sources = {};
+  if (state.playOffset >= state.data.duration - 0.03) state.playOffset = 0;
+  const startAt = ctx.currentTime + 0.02;
+  state.playStartCtx = startAt - state.playOffset;
+
+  const keys = [...state.data.graphs.map(g => g.id), "orig", "res"];
+  for (const k of keys) {
+    const buf = state.buffers[k];
+    if (!buf) continue;
+    let gn = state.gains[k];
+    if (!gn) {
+      gn = ctx.createGain();
+      gn.connect(ctx.destination);
+      state.gains[k] = gn;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(gn);
+    src.start(startAt, Math.min(state.playOffset, Math.max(0, buf.duration - 0.02)));
+    state.sources[k] = src;
+  }
+  state.playing = true;
+  applyMixGains();
+  $("playBtn").textContent = "Pause";
+  tickAnimation();
+}
+
+function tickAnimation() {
+  if (!state.playing || !state.data) return;
+  const t = getRawElapsedSec();
+  if (t >= state.data.duration) {
+    stopPlayback(true);
+    return;
+  }
+  renderAllVisuals(t);
+  state.rafId = requestAnimationFrame(tickAnimation);
+}
+
+// ---------------- Desmos Paper Renderer (Anti-Aliased Envelope + Continuous Cycle Zoom) ----------------
+function computeGraphScale(graph, isMaster) {
+  if (isMaster) return 1.15;
+  const p = Number(graph.rms || 0.25) * 4.0;
+  return Math.max(0.32, Math.min(1.4, p));
+}
+
+function drawDesmosCard(canvas, graph, tNow, isMaster) {
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 560;
+  const cssH = canvas.clientHeight || 224;
+  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const w = cssW, h = cssH;
+  ctx.fillStyle = "#fcfdff";
+  ctx.fillRect(0, 0, w, h);
+
+  const beatS = effectiveBeatS(state.data);
+  const t0 = state.data.t0 || 0;
+  const isTime = isTimeDomainData(state.data);
+  const xNow = (tNow - t0) / beatS;
+
+  const spanBeats = state.viewMode === "cycle" ? Math.max(0.04, 0.032 / beatS) : state.zoomBeats;
+  const xStart = state.viewMode === "cycle"
+    ? Math.max(-0.5, xNow - spanBeats * 0.35)
+    : Math.floor(Math.max(0, xNow) / spanBeats) * spanBeats;
+  const xEnd = xStart + spanBeats;
+
+  const yLim = computeGraphScale(graph, isMaster);
+  const xToPx = (xv) => ((xv - xStart) / (xEnd - xStart)) * w;
+  const yToPx = (yv) => h * 0.5 - (yv / yLim) * (h * 0.41);
+
+  // Minor grid
+  const stepGrid = state.viewMode === "cycle" ? spanBeats / 8 : 0.25;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#edf2f7";
+  for (let gx = Math.ceil(xStart / stepGrid) * stepGrid; gx <= xEnd; gx += stepGrid) {
+    const px = xToPx(gx);
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+  }
+  for (let gy = -1.0; gy <= 1.0; gy += 0.25) {
+    const py = yToPx(gy * yLim);
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+  }
+
+  // Major beat ticks & Y range guides
+  ctx.fillStyle = "#64748b";
+  ctx.font = "11px ui-monospace, monospace";
+  if (state.viewMode === "beat") {
+    ctx.strokeStyle = "#cbd5e1";
+    for (let bx = Math.ceil(xStart); bx <= Math.floor(xEnd); bx++) {
+      const px = xToPx(bx);
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+      ctx.fillText(isTime ? `t=${bx}s` : `x=${bx}`, px + 4, h - 7);
+    }
+  }
+  ctx.fillText(`+${yLim.toFixed(2)}`, 6, 14);
+  ctx.fillText(`-${yLim.toFixed(2)}`, 6, h - 7);
+
+  // Axes
+  const yAxisPx = yToPx(0);
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(0, yAxisPx); ctx.lineTo(w, yAxisPx); ctx.stroke();
+
+  const xRef = xStart <= 0 && xEnd >= 0 ? 0 : Math.ceil(xStart);
+  if (xRef >= xStart && xRef <= xEnd) {
+    const vx = xToPx(xRef);
+    ctx.beginPath(); ctx.moveTo(vx, 0); ctx.lineTo(vx, h); ctx.stroke();
+  }
+
+  const color = TRACK_COLORS[isMaster ? "master" : graph.id] || "#0f172a";
+  const evalFn = isMaster
+    ? (ts) => evalMasterAtSample(ts, beatS, t0, false)
+    : (ts) => evalGraphAtSample(graph, ts, beatS, t0, false).y;
+
+  if (state.viewMode === "cycle") {
+    // High-density continuous plot for raw cycle shape inspection
+    const nPts = 1000;
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    for (let i = 0; i <= nPts; i++) {
+      const xv = xStart + (i / nPts) * (xEnd - xStart);
+      const yv = evalFn(t0 + xv * beatS);
+      const px = xToPx(xv), py = yToPx(yv);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else {
+    // Beat View: anti-aliased multi-subsample min/max envelope + crisp curve trace
+    const cols = Math.min(Math.round(w), 720);
+    const sub = 6;
+    const minPx = new Float32Array(cols + 1);
+    const maxPx = new Float32Array(cols + 1);
+    const midPx = new Float32Array(cols + 1);
+    const colX = new Float32Array(cols + 1);
+    const dxCol = (xEnd - xStart) / cols;
+
+    for (let i = 0; i <= cols; i++) {
+      const x0 = xStart + i * dxCol;
+      colX[i] = xToPx(x0);
+      let lo = Infinity, hi = -Infinity, mid = 0;
+      for (let k = 0; k < sub; k++) {
+        const yv = evalFn(t0 + (x0 + (k / sub) * dxCol) * beatS);
+        if (yv < lo) lo = yv;
+        if (yv > hi) hi = yv;
+        if (k === 3) mid = yv;
+      }
+      minPx[i] = yToPx(lo);
+      maxPx[i] = yToPx(hi);
+      midPx[i] = yToPx(mid);
+    }
+
+    // Translucent ribbon showing exact high-frequency oscillation bounds
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.20;
+    ctx.beginPath();
+    for (let i = 0; i <= cols; i++) {
+      if (i === 0) ctx.moveTo(colX[i], maxPx[i]);
+      else ctx.lineTo(colX[i], maxPx[i]);
+    }
+    for (let i = cols; i >= 0; i--) ctx.lineTo(colX[i], minPx[i]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1.0;
+
+    // Crisp black ink waveform/envelope stroke (Desmos aesthetic)
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    for (let i = 0; i <= cols; i++) {
+      const py = (i % 2 === 0) ? maxPx[i] : minPx[i];
+      if (i === 0) ctx.moveTo(colX[i], midPx[i]);
+      else ctx.lineTo(colX[i], Math.abs(minPx[i] - maxPx[i]) < 2.2 ? midPx[i] : py);
+    }
+    ctx.stroke();
+  }
+
+  // Live glowing tracer dot riding y(x) at playhead
+  const curEval = isMaster
+    ? { y: evalMasterAtSample(tNow, beatS, t0, false), partIndex: -1 }
+    : evalGraphAtSample(graph, tNow, beatS, t0, false);
+  const dotX = xToPx(xNow);
+  const dotY = yToPx(curEval.y);
+  if (dotX >= -10 && dotX <= w + 10) {
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.32;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(dotX, 0); ctx.lineTo(dotX, h); ctx.stroke();
+    ctx.globalAlpha = 1.0;
+
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(dotX, dotY, 6.0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(dotX, dotY, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+
+  if (!isMaster) {
+    const eqBox = $(`eq-${graph.id}`);
+    if (eqBox) {
+      const rows = eqBox.querySelectorAll(".part-row");
+      rows.forEach((r, idx) => r.classList.toggle("active", idx === curEval.partIndex));
+    }
+  }
+
+  const hud = $(`hud-${isMaster ? "master" : graph.id}`);
+  if (hud) {
+    const hx = state.hoverX[isMaster ? "master" : graph.id];
+    if (hx != null) {
+      const xt = xStart + hx * (xEnd - xStart);
+      const yt = evalFn(t0 + xt * beatS);
+      hud.textContent = `x=${xt.toFixed(2)}  y=${yt.toFixed(3)}`;
+    } else {
+      hud.textContent = state.viewMode === "cycle" ? "cycle zoom (32 ms)" : `${spanBeats} beats/view`;
+    }
+  }
+}
+
+function drawTimeline(tNow) {
+  const c = $("timelineCanvas");
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 1200;
+  const h = c.clientHeight || 116;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#091017";
+  ctx.fillRect(0, 0, w, h);
+  if (!state.data) return;
+
+  const dur = state.data.duration;
+  const beatS = effectiveBeatS(state.data);
+  const t0 = state.data.t0 || 0;
+  const nBeats = dur / beatS;
+  const labelW = 72;
+  const plotW = w - labelW;
+
+  for (let b = 0; b <= Math.ceil(nBeats); b++) {
+    const tb = t0 + b * beatS;
+    if (tb < 0 || tb > dur) continue;
+    const px = labelW + (tb / dur) * plotW;
+    ctx.strokeStyle = b % 4 === 0 ? "rgba(140,190,224,0.28)" : "rgba(140,190,224,0.09)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
+  }
+
+  const graphs = state.data.graphs;
+  const rowH = h / Math.max(1, graphs.length);
+  graphs.forEach((g, ri) => {
+    const y0 = ri * rowH;
+    ctx.fillStyle = "#8ea6bc";
+    ctx.font = "600 11px Inter, sans-serif";
+    ctx.fillText(g.id.toUpperCase(), 10, y0 + rowH * 0.62);
+
+    ctx.strokeStyle = "rgba(255,255,255,0.05)";
+    ctx.beginPath(); ctx.moveTo(0, y0 + rowH); ctx.lineTo(w, y0 + rowH); ctx.stroke();
+
+    const col = TRACK_COLORS[g.id] || "#7c3aed";
+    const stepS = g.step_s || beatS / (g.subdiv || 4);
+    ctx.globalAlpha = state.muted[g.id] ? 0.2 : 0.85;
+    g.parts.forEach((pt) => {
+      ctx.fillStyle = col;
+      if (pt.spans && pt.spans.length) {
+        pt.spans.forEach(([s0, s1]) => {
+          const ts = t0 + s0 * stepS, te = t0 + s1 * stepS;
+          const x0 = labelW + Math.max(0, ts / dur) * plotW;
+          const bw = Math.max(3, ((te - ts) / dur) * plotW - 1.5);
+          ctx.fillRect(x0, y0 + 5, bw, rowH - 10);
+        });
+      } else if (pt.start_time != null || pt.end_time != null) {
+        const ts = Number(pt.start_time || 0);
+        const te = Number(pt.end_time != null ? pt.end_time : dur);
+        const x0 = labelW + Math.max(0, ts / dur) * plotW;
+        const bw = Math.max(3, ((te - ts) / dur) * plotW - 1.5);
+        ctx.fillRect(x0, y0 + 5, bw, rowH - 10);
+      }
+    });
+    ctx.globalAlpha = 1.0;
+  });
+
+  const pxNow = labelW + Math.min(1, Math.max(0, tNow / dur)) * plotW;
+  ctx.strokeStyle = "#2dd4bf";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pxNow, 0); ctx.lineTo(pxNow, h); ctx.stroke();
+}
+
+function renderAllVisuals(forcedT) {
+  if (!state.data) return;
+  const tNow = forcedT !== undefined ? forcedT : getRawElapsedSec();
+  const beatS = effectiveBeatS(state.data);
+  const xNow = (tNow - (state.data.t0 || 0)) / beatS;
+  $("scrub").value = tNow.toFixed(2);
+  $("timeReadout").textContent = isTimeDomainData(state.data)
+    ? `t=${tNow.toFixed(2)}s`
+    : `t=${tNow.toFixed(2)}s | x=${xNow.toFixed(2)}`;
+  drawTimeline(tNow);
+  for (const g of state.data.graphs) {
+    const c = $(`canvas-${g.id}`);
+    if (c) drawDesmosCard(c, g, tNow, false);
+  }
+  const mc = $("canvas-master");
+  if (mc) drawDesmosCard(mc, { id: "master", rms: 0.3 }, tNow, true);
+}
+
+// ---------------- Combined Text Builder & Multi-Graph DOM Cards ----------------
+function rebuildMasterSheetText() {
+  if (!state.data) return;
+  const names = state.data.graphs.map(g => `y_${g.id}(x)`).join(" + ");
+  state.data.master_equation = `y_master(x) = ${names}`;
+  const blocks = [
+    `# M2M Beat-Graph Equations (${String(state.data.genre || "auto").toUpperCase()}, ${state.data.bpm} BPM, t0=${state.data.t0.toFixed(3)}s)`,
+    "",
+    state.data.master_equation,
+  ];
+  for (const g of state.data.graphs) {
+    const lines = [`y_${g.id}(x) = {`];
+    for (const pt of g.parts) {
+      const fp = formatResPart(pt);
+      const noteSuffix = fp.note ? `   [${fp.note}]` : "";
+      lines.push(`  ${fp.formula}    if ${fp.condition}${noteSuffix}`);
+    }
+    lines.push("  0    otherwise", "}");
+    g.equation_multiline = lines.join("\n");
+    blocks.push("", g.equation_multiline);
+  }
+  state.data.equations_text = blocks.join("\n");
+  $("fullEqSheet").textContent = state.data.equations_text;
+  const mRow = $("eq-master");
+  if (mRow) {
+    const fEl = mRow.querySelector(".part-formula");
+    if (fEl) fEl.textContent = state.data.master_equation;
+  }
+}
+
+function editorPrefillForGraph(g) {
+  return g.parts.map(p => {
+    const fp = formatResPart(p);
+    return `${fp.eval_expr || fp.formula}  if ${fp.condition || "always"}`;
+  }).join("\n");
+}
+
+function renderPartRowsHtml(g) {
+  if (!g.parts.length) {
+    return `<div class="part-row"><span class="part-formula">0</span><span class="part-cond">silent in this band</span></div>`;
+  }
+  return g.parts.map((pt, idx) => {
+    const fp = formatResPart(pt);
+    return `
+    <div class="part-row" data-idx="${idx}">
+      <span class="part-formula">${escapeHtml(fp.formula)}${fp.note ? `<span class="part-note">[${escapeHtml(fp.note)}]</span>` : ""}</span>
+      <span class="part-cond">if ${escapeHtml(fp.condition || "always")}</span>
+    </div>`;
+  }).join("");
+}
+
+function buildGraphCards() {
+  const grid = $("graphsGrid");
+  grid.innerHTML = "";
+  if (!state.data) return;
+
+  const cards = [
+    ...state.data.graphs.map(g => ({ ...g, isMaster: false })),
+    {
+      id: "master",
+      title: "Combined Master Wave",
+      timbre: `${state.data.genre} mix`,
+      band_corr: state.data.metrics.correlation,
+      parts: state.data.graphs,
+      isMaster: true,
+    },
+  ];
+
+  for (const g of cards) {
+    const card = document.createElement("article");
+    card.className = "graph-card" + (g.isMaster ? " wide" : "");
+    const swColor = TRACK_COLORS[g.id] || TRACK_COLORS.custom;
+    const tagSummary = g.isMaster
+      ? state.data.graphs.map(item => `y_${item.id}`).join(" + ")
+      : `${g.parts.length} part(s) | ${g.timbre}`;
+
+    const partsHtml = g.isMaster
+      ? `<div class="part-row"><span class="part-formula">${escapeHtml(state.data.master_equation)}</span><span class="part-cond">sum of ${state.data.graphs.length} graphs</span></div>`
+      : renderPartRowsHtml(g);
+
+    card.innerHTML = `
+      <div class="card-head">
+        <div class="card-title-group">
+          <span class="swatch" style="background:${swColor}"></span>
+          <span class="card-title">${escapeHtml(g.title)}</span>
+          <span id="tag-${g.id}" class="tag">${escapeHtml(tagSummary)}</span>
+          ${g.band_corr !== undefined ? `<span id="corr-${g.id}" class="tag num">corr ${Number(g.band_corr || 0).toFixed(2)}</span>` : ""}
+        </div>
+        <div class="card-actions">
+          ${g.isMaster ? "" : `
+            <button class="btn sm ${state.soloId === g.id ? "solo-on" : ""}" type="button" data-solo="${g.id}">Solo</button>
+            <button class="btn sm ${state.muted[g.id] ? "mute-on" : ""}" type="button" data-mute="${g.id}">Mute</button>
+            <button class="btn sm" type="button" data-edit="${g.id}">Edit Eq</button>
+          `}
+        </div>
+      </div>
+      <div class="paper-wrap">
+        <canvas id="canvas-${g.id}" class="graph-canvas"></canvas>
+        <div id="hud-${g.id}" class="paper-hud num">${isTimeDomainData(state.data) ? "4 s/view" : "4 beats/view"}</div>
+      </div>
+      <div id="eq-${g.id}" class="eq-box">
+        <div class="eq-header-line">
+          <span>${isTimeDomainData(state.data)
+            ? `y_${escapeHtml(g.id)}(t)  |  t in [0, ${Number(state.data.duration || 0).toFixed(2)}]s (${g.partial_count || g.parts.length} partials)`
+            : `y_${escapeHtml(g.id)}(x)  |  x = (t - ${(state.data.t0 || 0).toFixed(2)}) * ${(state.data.bpm / 60).toFixed(2)}`}</span>
+          <span>tau = local note time (s), u = tau</span>
+        </div>
+        <div id="parts-${g.id}">${partsHtml}</div>
+      </div>
+      ${g.isMaster ? "" : `
+        <div id="editor-${g.id}" class="editor-pane">
+          <div class="editor-help">
+            One line per piecewise branch: <code>expr</code> or <code>expr if floor(4*x) in {2, [5,7)}</code> or <code>expr if floor(x) mod 4 == 0</code> or <code>expr if always</code>.
+            Supports <code>t</code>, <code>tau</code>/<code>u</code>, <code>x</code>, <code>mod</code>, <code>^</code>, <code>sin</code>, <code>tanh</code>, <code>exp</code>, <code>sinc</code>, <code>arctan(cot(...))</code>, and <code>rnd</code>.
+          </div>
+          <div class="snippet-bar">
+            <span class="field-lbl">Insert template:</span>
+            <button class="btn xs" type="button" data-snip="${g.id}" data-val="0.75 * exp(-8*tau) * sin(2*pi*55*t + 5*(1 - exp(-28*tau))) if floor(x) mod 1 == 0">EDM Pitch Kick</button>
+            <button class="btn xs" type="button" data-snip="${g.id}" data-val="0.45 * exp(-4*(x mod 1)) * tanh(3.5*sin(2*pi*110*t)) if always">Retro PWM Synth</button>
+            <button class="btn xs" type="button" data-snip="${g.id}" data-val="0.55 * exp(-3*tau) * sinc(8*(tau/0.25 - 0.12)) if floor(2*x) mod 2 == 0">Sinc Drop Wave</button>
+            <button class="btn xs" type="button" data-snip="${g.id}" data-val="0.40 * exp(-2.5*(x mod 4)) * (1 - abs(2*(x mod 1) - 1)^2) * sin(2*pi*220*t) if always">Reel Beat Pulse</button>
+          </div>
+          <textarea id="textarea-${g.id}" spellcheck="false">${escapeHtml(editorPrefillForGraph(g))}</textarea>
+          <div id="ederr-${g.id}" class="editor-err"></div>
+          <div class="card-actions">
+            <button class="btn sm primary" type="button" data-apply="${g.id}">Apply &amp; Synthesize</button>
+            <button class="btn sm" type="button" data-cancel-edit="${g.id}">Close</button>
+          </div>
+        </div>
+      `}
+    `;
+    grid.appendChild(card);
+
+    const canvas = $(`canvas-${g.id}`);
+    canvas.addEventListener("mousemove", (ev) => {
+      const r = canvas.getBoundingClientRect();
+      state.hoverX[g.id] = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      if (!state.playing) renderAllVisuals();
+    });
+    canvas.addEventListener("mouseleave", () => {
+      delete state.hoverX[g.id];
+      if (!state.playing) renderAllVisuals();
+    });
+  }
+
+  grid.querySelectorAll("[data-solo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.solo;
+      state.soloId = state.soloId === id ? null : id;
+      grid.querySelectorAll("[data-solo]").forEach(b => b.classList.toggle("solo-on", b.dataset.solo === state.soloId));
+      applyMixGains();
+      if (!state.playing) renderAllVisuals();
+    });
+  });
+
+  grid.querySelectorAll("[data-mute]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.mute;
+      state.muted[id] = !state.muted[id];
+      btn.classList.toggle("mute-on", !!state.muted[id]);
+      applyMixGains();
+      if (!state.playing) renderAllVisuals();
+    });
+  });
+
+  grid.querySelectorAll("[data-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $(`editor-${btn.dataset.edit}`).classList.toggle("open");
+    });
+  });
+
+  grid.querySelectorAll("[data-cancel-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $(`editor-${btn.dataset.cancelEdit}`).classList.remove("open");
+    });
+  });
+
+  grid.querySelectorAll("[data-snip]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ta = $(`textarea-${btn.dataset.snip}`);
+      ta.value = btn.dataset.val;
+    });
+  });
+
+  grid.querySelectorAll("[data-apply]").forEach((btn) => {
+    btn.addEventListener("click", () => applyEditedEquation(btn.dataset.apply));
+  });
+}
+
+function applyEditedEquation(id) {
+  const g = state.data?.graphs?.find(item => item.id === id);
+  if (!g) return;
+  const errEl = $(`ederr-${id}`);
+  errEl.className = "editor-err";
+  errEl.textContent = "";
+
+  const lines = $(`textarea-${id}`).value.split("\n").map(s => s.trim()).filter(s => s && !s.startsWith("#"));
+  if (!lines.length) {
+    errEl.textContent = "Enter at least one equation line (or `0` to silence this track).";
+    errEl.className = "editor-err show";
+    return;
+  }
+
+  const beatS = effectiveBeatS(state.data);
+  const oldParts = g.parts || [];
+  const totalSteps = g.period || Math.max(4, Math.round(state.data.duration / (g.step_s || beatS / 4)));
+  const origSubdiv = g.subdiv || 4;
+  let newSubdiv = origSubdiv;
+  const newParts = [];
+
+  try {
+    lines.forEach((rawLine, idx) => {
+      const { expr, condStr } = stripFormulaDecorations(rawLine);
+      const fn = compileFormula(expr);
+      const fallbackSpans = oldParts[idx]?.spans || [[0, totalSteps]];
+      const parsed = parseConditionSpans(condStr, condStr ? fallbackSpans : [[0, totalSteps]], totalSteps, origSubdiv);
+      if (idx === 0) newSubdiv = parsed.subdiv;
+      newParts.push({
+        label: `Part ${idx + 1} (edited)`,
+        condition: parsed.label || formatSpansCondition(parsed.subdiv, parsed.spans),
+        spans: parsed.spans,
+        formula: expr,
+        eval_expr: expr,
+        note: "edited",
+        _fn: fn,
+      });
+    });
+
+    g.parts = newParts;
+    g.subdiv = newSubdiv;
+    g.step_s = beatS / newSubdiv;
+
+    // Re-synthesize AudioBuffer directly in browser from the new math equations
+    const ctx = ensureAudioCtx();
+    const sr = state.data.sr || 22050;
+    const len = Math.max(1024, Math.floor(state.data.duration * sr));
+    const buf = ctx.createBuffer(1, len, sr);
+    const ch = buf.getChannelData(0);
+    const t0 = state.data.t0 || 0;
+    let sqSum = 0;
+    for (let i = 0; i < len; i++) {
+      const y = Math.max(-0.98, Math.min(0.98, evalGraphAtSample(g, i / sr, beatS, t0, true).y));
+      ch[i] = y;
+      sqSum += y * y;
+    }
+    g.rms = Math.sqrt(sqSum / len);
+    state.buffers[id] = buf;
+
+    // Switch playback source to Math Mix so the user immediately hears their edited equation
+    state.audioSource = "math";
+    document.querySelectorAll("[data-src]").forEach(b => b.classList.toggle("on", b.dataset.src === "math"));
+
+    const partsDom = $(`parts-${id}`);
+    if (partsDom) partsDom.innerHTML = renderPartRowsHtml(g);
+    const tagDom = $(`tag-${id}`);
+    if (tagDom) tagDom.textContent = `${g.parts.length} part(s) | edited`;
+    const corrDom = $(`corr-${id}`);
+    if (corrDom) corrDom.textContent = "edited";
+
+    rebuildMasterSheetText();
+    if (state.playing) startPlayback(); else { applyMixGains(); renderAllVisuals(); }
+    setStatus(`Synthesized ${g.title} live from ${g.parts.length} edited equation branch(es).`, false, true);
+  } catch (err) {
+    errEl.textContent = `Equation error: ${err.message}`;
+    errEl.className = "editor-err show";
+    setStatus(`Equation error: ${err.message}`, true);
+  }
+}
+
+function addCustomGraphCard() {
+  if (!state.data) {
+    // Allow instant standalone math-equation sandbox even without uploading a track first!
+    state.data = {
+      ok: true,
+      name: "custom_math.wav",
+      sr: 22050,
+      duration: 8.0,
+      bpm: 120.0,
+      beat_s: 0.5,
+      t0: 0.0,
+      genre: "custom",
+      metrics: { correlation: 1.0, onset_corr: 1.0, log_spectral_distance_db: 0.0 },
+      graphs: [],
+      master_equation: "",
+      equations_text: "",
+      elapsed_s: 0,
+    };
+    $("mBpm").textContent = "120";
+    $("mGenre").textContent = "CUSTOM";
+    $("mOnset").textContent = "-";
+    $("mLsd").textContent = "-";
+    $("mCorr").textContent = "-";
+    $("timelineInfo").textContent = "16 beats @ 120 BPM";
+    $("scrub").max = 8.0;
+    $("scrub").disabled = false;
+    $("playBtn").disabled = false;
+    $("stopBtn").disabled = false;
+    $("dlEqBtn").disabled = false;
+    $("dlJsonBtn").disabled = false;
+  }
+
+  let idx = 1;
+  while (state.data.graphs.some(g => g.id === `eq${idx}`)) idx++;
+  const gid = `eq${idx}`;
+  TRACK_COLORS[gid] = "#7c3aed";
+  state.data.graphs.push({
+    id: gid,
+    title: `Custom Equation ${idx}`,
+    timbre: "custom_math",
+    subdiv: 2,
+    period: Math.round(state.data.duration / (state.data.beat_s / 2)),
+    step_s: state.data.beat_s / 2,
+    rms: 0.35,
+    band_corr: 1.0,
+    parts: [
+      {
+        label: "Part 1",
+        condition: "floor(x) mod 2 == 0",
+        spans: Array.from({ length: 16 }, (_, k) => [k * 2, k * 2 + 1]),
+        formula: "0.65 * exp(-5*tau) * sin(2*pi*110*t + 4*(1 - exp(-24*tau)))",
+        eval_expr: "0.65 * exp(-5*tau) * sin(2*pi*110*t + 4*(1 - exp(-24*tau)))",
+        note: "A2 pulse",
+      },
+      {
+        label: "Part 2",
+        condition: "floor(x) mod 2 == 1",
+        spans: Array.from({ length: 16 }, (_, k) => [k * 2 + 1, k * 2 + 2]),
+        formula: "0.45 * exp(-4*tau) * tanh(3*sin(2*pi*220*t))",
+        eval_expr: "0.45 * exp(-4*tau) * tanh(3*sin(2*pi*220*t))",
+        note: "A3 square",
+      },
+    ],
+    equation_multiline: "",
+  });
+
+  buildGraphCards();
+  const editPane = $(`editor-${gid}`);
+  if (editPane) editPane.classList.add("open");
+  applyEditedEquation(gid);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+}
+
+function setStatus(txt, isErr = false, isOk = false) {
+  const el = $("statusMsg");
+  el.textContent = txt;
+  el.className = "msg" + (isErr ? " err" : isOk ? " ok" : "");
+}
+
+// ---------------- Backend Calls (/api/graphs & /api/recreate) ----------------
+async function analyzeAudioBytes(payloadBytes, clipName, contentType = "audio/wav") {
+  stopPlayback(true, true);
+  state.wavBytes = contentType === "audio/wav" ? payloadBytes : null;
+  state.clipName = clipName;
+  state.resData = null;
+  $("srcResBtn").disabled = true;
+  $("reanalyzeBtn").disabled = false;
+  $("runResBtn").disabled = false;
+  setStatus(`Extracting beat graphs & piecewise equations for "${clipName}"...`);
+
+  const dur = $("durSel").value;
+  const genre = $("genreSel").value;
+  const mode = $("modeSel").value;
+  const q = new URLSearchParams({ name: clipName, duration: dur, genre });
+  if (mode && mode !== "legacy") {
+    q.set("mode", mode);
+    q.set("preset", $("resPresetSel").value);
+  }
+  setStatus(mode === "legacy"
+    ? `Extracting beat graphs & piecewise equations for "${clipName}"...`
+    : `Reconstructing "${clipName}" faithfully via RES (${mode})...`);
+
+  try {
+    const res = await fetch(`/api/graphs?${q}`, {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: payloadBytes,
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    state.data = j;
+    state.soloId = null;
+    state.muted = {};
+    state.playOffset = 0;
+
+    if (j.original_wav_b64) {
+      state.wavBytes = b64ToBytes(j.original_wav_b64);
+    }
+
+    const ctx = ensureAudioCtx();
+    state.buffers = {};
+    let hasBandWavs = false;
+    for (const g of j.graphs) {
+      if (g.wav_b64) {
+        state.buffers[g.id] = await decodeB64Wav(ctx, g.wav_b64);
+        hasBandWavs = true;
+      } else if (g.timbre === "res_analytic" && g.parts && g.parts.length) {
+        const srG = j.sr || 22050;
+        const nLen = Math.max(1024, Math.floor(j.duration * srG));
+        const bBuf = ctx.createBuffer(1, nLen, srG);
+        const bCh = bBuf.getChannelData(0);
+        for (let i = 0; i < nLen; i++) {
+          bCh[i] = Math.max(-0.98, Math.min(0.98, evalGraphAtSample(g, i / srG, 1.0, 0.0, true).y));
+        }
+        state.buffers[g.id] = bBuf;
+      }
+    }
+    if (j.original_wav_b64) state.buffers.orig = await decodeB64Wav(ctx, j.original_wav_b64);
+    if (j.master_wav_b64) {
+      state.buffers.res = await decodeB64Wav(ctx, j.master_wav_b64);
+      $("srcResBtn").disabled = false;
+      if (!hasBandWavs) {
+        state.audioSource = "res";
+        document.querySelectorAll("[data-src]").forEach(b => b.classList.toggle("on", b.dataset.src === "res"));
+      }
+    }
+    if (j.fidelity) {
+      renderFidelityPillars(j.fidelity, j.metrics, j.equation_count || (j.partials ? j.partials.length : 0), j.elapsed_s);
+    }
+
+    $("mBpm").textContent = j.beat_s > 0 ? `${j.bpm}` : `${j.mode || "RES"}`;
+    $("mGenre").textContent = String(j.genre || "auto").toUpperCase();
+    $("mOnset").textContent = `${(j.metrics.onset_corr * 100).toFixed(0)}%`;
+    $("mLsd").textContent = `${j.metrics.log_spectral_distance_db} dB`;
+    $("mCorr").textContent = `${j.metrics.correlation.toFixed(3)}`;
+    $("timelineInfo").textContent = j.beat_s > 0
+      ? `${Math.round(j.duration / j.beat_s)} beats @ ${j.bpm} BPM (${j.elapsed_s}s)`
+      : `${j.equation_count || j.graphs.reduce((a, g) => a + g.parts.length, 0)} RES equations @ ${j.sr || 22050} Hz (${j.elapsed_s}s)`;
+    $("scrub").max = j.duration;
+    $("scrub").disabled = false;
+    $("playBtn").disabled = false;
+    $("stopBtn").disabled = false;
+    $("dlEqBtn").disabled = false;
+    $("dlJsonBtn").disabled = false;
+    $("dlWavBtn").disabled = !j.master_wav_b64;
+    $("fullEqSheet").textContent = j.equations_text;
+
+    buildGraphCards();
+    renderAllVisuals(0);
+    const totalParts = j.equation_count || j.graphs.reduce((a, g) => a + g.parts.length, 0);
+    setStatus(`Reconstructed ${totalParts} analytic equation partials in ${j.elapsed_s}s (corr ${j.metrics.correlation.toFixed(3)}).`, false, true);
+  } catch (err) {
+    setStatus(`Analysis failed: ${err.message}`, true);
+  }
+}
+
+function renderFidelityPillars(f, metrics, eqCount, elapsedS) {
+  const pEl = $("resPillars");
+  if (!pEl || !f) return;
+  pEl.style.display = "grid";
+  pEl.innerHTML = [
+    ["Tone", f.tone_pct],
+    ["Spectrum", f.spectrum_pct],
+    ["Bands", f.band_pct],
+    ["Loudness", f.loudness_pct],
+  ].map(([k, v]) => `
+    <div class="pillar">
+      <div style="display:flex;justify-content:space-between;font-size:12px"><span>${k}</span><b class="num">${Number(v || 0).toFixed(1)}%</b></div>
+      <div class="bar"><i style="width:${Math.min(100, Math.max(0, Number(v || 0)))}%"></i></div>
+    </div>`).join("");
+  const overall = f.fidelity_pct != null ? f.fidelity_pct : f.overall_pct;
+  $("resStatus").className = "msg ok";
+  $("resStatus").textContent = `Deep RES Fit: ${Number(overall || 0).toFixed(1)}% fidelity | corr ${Number(metrics?.correlation || 0).toFixed(4)} | ${eqCount} partials (${elapsedS}s)`;
+}
+
+async function runDeepRes() {
+  if (!state.wavBytes) {
+    setStatus("Upload a song or load a demo clip before running Deep RES Fit.", true);
+    return;
+  }
+  const btn = $("runResBtn");
+  btn.disabled = true;
+  $("resStatus").className = "msg";
+  $("resStatus").textContent = "Running iterative RES tournament loop (~10-90s)...";
+  try {
+    const q = new URLSearchParams({
+      name: state.clipName,
+      duration: $("durSel").value,
+      preset: $("resPresetSel").value,
+      genre: $("genreSel").value,
+      audio: "1",
+    });
+    const res = await fetch(`/api/recreate?${q}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: state.wavBytes,
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    state.resData = j;
+    if (j.best_wav_b64) {
+      state.buffers.res = await decodeB64Wav(ensureAudioCtx(), j.best_wav_b64);
+      $("srcResBtn").disabled = false;
+    }
+    const f = j.fidelity;
+    if (f) {
+      renderFidelityPillars(f, j.metrics, j.equation_count, j.elapsed_s);
+    } else {
+      $("resStatus").textContent = `Deep RES Fit: corr ${(j.metrics.correlation || 0).toFixed(4)} | ${j.equation_count} partials`;
+    }
+    const sheet = $("resEqSheet");
+    sheet.style.display = "block";
+    sheet.textContent = j.equations;
+  } catch (err) {
+    $("resStatus").className = "msg err";
+    $("resStatus").textContent = `RES fit error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------------- Event Wiring ----------------
+async function handleFile(file) {
+  if (!file) return;
+  stopPlayback(true, true);
+  $("fileLabel").textContent = `Loaded: ${file.name}`;
+  setStatus(`Decoding "${file.name}" in browser...`);
+
+  let ab;
+  try {
+    ab = await file.arrayBuffer();
+    state.rawFileBytes = new Uint8Array(ab);
+  } catch (err) {
+    setStatus(`Could not read file "${file.name}": ${err.message}`, true);
+    return;
+  }
+
+  let wav = null;
+  try {
+    wav = await decodeFileToWavBytes(ab, Number($("durSel").value) + 2);
+  } catch (decodeErr) {
+    // Fallback: send raw FLAC/OGG/WAV bytes directly to Python soundfile decoder if within server limit
+    if (ab.byteLength <= 38 * 1024 * 1024 && /\.(flac|wav|ogg|aiff?)$/i.test(file.name)) {
+      setStatus(`Browser decoder rejected "${file.name}" (${decodeErr.message}); decoding via local engine...`);
+      await analyzeAudioBytes(new Uint8Array(ab), file.name, "application/octet-stream");
+      return;
+    }
+    setStatus(`Could not decode "${file.name}": ${decodeErr.message}. Try WAV, FLAC, MP3, or OGG.`, true);
+    return;
+  }
+
+  await analyzeAudioBytes(wav, file.name, "audio/wav");
+}
+
+$("fileInput").addEventListener("change", (e) => {
+  handleFile(e.target.files[0]);
+  e.target.value = "";
+});
+
+const dz = $("dropzone");
+dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+dz.addEventListener("drop", (e) => {
+  e.preventDefault(); dz.classList.remove("drag");
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+
+document.querySelectorAll("[data-demo]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const id = btn.dataset.demo;
+    stopPlayback(true, true);
+    $("fileLabel").textContent = `Demo clip: ${btn.textContent}`;
+    setStatus(`Loading demo "${btn.textContent}"...`);
+    try {
+      const r = await fetch(`/api/demo-clip?id=${encodeURIComponent(id)}`);
+      if (!r.ok) throw new Error(`Demo unavailable (HTTP ${r.status})`);
+      const wav = new Uint8Array(await r.arrayBuffer());
+      await analyzeAudioBytes(wav, `${id}.wav`, "audio/wav");
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+});
+
+$("reanalyzeBtn").addEventListener("click", () => {
+  if (state.wavBytes) analyzeAudioBytes(state.wavBytes, state.clipName, "audio/wav");
+});
+$("runResBtn").addEventListener("click", runDeepRes);
+$("addCustomBtn").addEventListener("click", addCustomGraphCard);
+
+$("playBtn").addEventListener("click", () => (state.playing ? stopPlayback(false) : startPlayback()));
+$("stopBtn").addEventListener("click", () => stopPlayback(true));
+
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "Space") return;
+  const tag = (e.target && e.target.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+  if (!state.data) return;
+  e.preventDefault();
+  if (state.playing) stopPlayback(false); else startPlayback();
+});
+
+$("scrub").addEventListener("input", (e) => {
+  state.playOffset = Number(e.target.value);
+  if (state.playing) startPlayback(); else renderAllVisuals();
+});
+$("timelineCanvas").addEventListener("click", (e) => {
+  if (!state.data) return;
+  const r = e.target.getBoundingClientRect();
+  const labelW = 72;
+  const frac = Math.max(0, Math.min(1, (e.clientX - r.left - labelW) / (r.width - labelW)));
+  state.playOffset = frac * state.data.duration;
+  if (state.playing) startPlayback(); else renderAllVisuals();
+});
+
+document.querySelectorAll("[data-src]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.audioSource = btn.dataset.src;
+    document.querySelectorAll("[data-src]").forEach(b => b.classList.toggle("on", b === btn));
+    applyMixGains();
+  });
+});
+document.querySelectorAll("[data-view]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.viewMode = btn.dataset.view;
+    document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b === btn));
+    if (!state.playing) renderAllVisuals();
+  });
+});
+
+function downloadBlob(content, mime, filename) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+$("dlEqBtn").addEventListener("click", () => {
+  if (state.data) downloadBlob(state.data.equations_text, "text/plain", `${state.clipName}_equations.txt`);
+});
+$("dlJsonBtn").addEventListener("click", () => {
+  if (!state.data) return;
+  const proj = {
+    format: "math-daw-beat-graphs",
+    name: state.clipName,
+    bpm: state.data.bpm,
+    duration: state.data.duration,
+    genre: state.data.genre,
+    tracks: state.data.graphs.map(g => ({
+      id: g.id,
+      title: g.title,
+      timbre: g.timbre,
+      equation_multiline: g.equation_multiline,
+      parts: g.parts.map(p => ({ label: p.label, condition: p.condition, formula: p.formula, spans: p.spans })),
+    })),
+  };
+  downloadBlob(JSON.stringify(proj, null, 2), "application/json", `${state.clipName}_graphs.json`);
+});
+$("dlWavBtn").addEventListener("click", () => {
+  if (!state.data?.master_wav_b64) return;
+  downloadBlob(b64ToBytes(state.data.master_wav_b64), "audio/wav", `${state.clipName}_math_mix.wav`);
+});
+
+window.addEventListener("resize", () => { if (state.data && !state.playing) renderAllVisuals(); });
+
+// Analytic RES equation classes this workbench can inspect, edit and
+// synthesise from an equation sheet. Each is a closed-form mathematical
+// model fitted by the local engine, not a stored recording:
+//   damped/constant: A*exp(-lambda*(t-t0))*cos(2*pi*f*t - phi)
+//   glide: f(t) trajectory integrated into phase
+//   harmonic_string / percussive_bundle: modal additive partials
+//   filtered_noise / lpc_noise: stochastic spectral-envelope channels
+const RES_ANALYTIC_MODELS = [
+  "damped", "constant", "glide", "harmonic_string",
+  "percussive_bundle", "filtered_noise", "lpc_noise"
+];
+
+// Practical (interactive) vs Research (offline maximum fidelity) presets
+// come from the server's single registry, never a second hardcoded copy.
+fetch("/api/presets").then(r => r.json()).then((reg) => {
+  const sel = $("resPresetSel");
+  if (!sel || !reg || !reg.presets) return;
+  sel.innerHTML = "";
+  for (const [key, cfg] of Object.entries(reg.presets)) {
+    const opt = document.createElement("option");
+    opt.value = key;
+    opt.textContent = (cfg && cfg.label) ? cfg.label : key;
+    if (key === reg.default) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}).catch(() => {});
+
+fetch("/api/health").then(r => r.json()).then((j) => {
+  $("srvDot").classList.add(j.ok ? "ok" : "err");
+  $("srvTxt").textContent = j.ok ? "Engine online (127.0.0.1)" : "Engine offline";
+}).catch(() => {
+  $("srvDot").classList.add("err");
+  $("srvTxt").textContent = "Run: python main.py serve";
+});
+</script>
+</body>
+</html>

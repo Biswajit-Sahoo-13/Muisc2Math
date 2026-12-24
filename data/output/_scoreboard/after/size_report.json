@@ -1,0 +1,175 @@
+{
+ "label": "after",
+ "rows": [
+  {
+   "fixture": "mix_lost",
+   "seconds": 10.0,
+   "equations": 391,
+   "res": {
+    "bytes": 9460,
+    "fidelity": 80.01
+   },
+   "beat": {
+    "bytes": 1448,
+    "fidelity": 62.98
+   },
+   "flac": {
+    "bytes": 168110
+   },
+   "res_exact": {
+    "bytes": 196178,
+    "identical": true
+   },
+   "opus": {
+    "6": {
+     "bytes": 7931,
+     "fidelity": 91.87
+    },
+    "12": {
+     "bytes": 14890,
+     "fidelity": 96.31
+    },
+    "16": {
+     "bytes": 19979,
+     "fidelity": 95.26
+    }
+   }
+  },
+  {
+   "fixture": "stem_bass",
+   "seconds": 10.0,
+   "equations": 109,
+   "res": {
+    "bytes": 7084,
+    "fidelity": 55.11
+   },
+   "beat": {
+    "bytes": 859,
+    "fidelity": 91.02
+   },
+   "flac": {
+    "bytes": 67684
+   },
+   "res_exact": {
+    "bytes": 94620,
+    "identical": true
+   },
+   "opus": {
+    "6": {
+     "bytes": 12649,
+     "fidelity": 92.0
+    },
+    "12": {
+     "bytes": 16771,
+     "fidelity": 86.15
+    },
+    "16": {
+     "bytes": 20180,
+     "fidelity": 90.65
+    }
+   }
+  },
+  {
+   "fixture": "stem_drums",
+   "seconds": 10.0,
+   "equations": 442,
+   "res": {
+    "bytes": 9363,
+    "fidelity": 26.16
+   },
+   "beat": {
+    "bytes": 2448,
+    "fidelity": 37.44
+   },
+   "flac": {
+    "bytes": 310819
+   },
+   "res_exact": {
+    "bytes": 323585,
+    "identical": true
+   },
+   "opus": {
+    "6": {
+     "bytes": 8148,
+     "fidelity": 55.7
+    },
+    "12": {
+     "bytes": 15850,
+     "fidelity": 70.06
+    },
+    "16": {
+     "bytes": 18901,
+     "fidelity": 76.52
+    }
+   }
+  },
+  {
+   "fixture": "stem_other",
+   "seconds": 10.0,
+   "equations": 347,
+   "res": {
+    "bytes": 10924,
+    "fidelity": 55.81
+   },
+   "beat": {
+    "bytes": 1693,
+    "fidelity": 62.56
+   },
+   "flac": {
+    "bytes": 265796
+   },
+   "res_exact": {
+    "bytes": 283280,
+    "identical": true
+   },
+   "opus": {
+    "6": {
+     "bytes": 10027,
+     "fidelity": 76.18
+    },
+    "12": {
+     "bytes": 16081,
+     "fidelity": 80.72
+    },
+    "16": {
+     "bytes": 20027,
+     "fidelity": 80.84
+    }
+   }
+  },
+  {
+   "fixture": "stem_vocals",
+   "seconds": 10.0,
+   "equations": 540,
+   "res": {
+    "bytes": 23121,
+    "fidelity": 55.99
+   },
+   "beat": {
+    "bytes": 1481,
+    "fidelity": 33.99
+   },
+   "flac": {
+    "bytes": 170118
+   },
+   "res_exact": {
+    "bytes": 215419,
+    "identical": true
+   },
+   "opus": {
+    "6": {
+     "bytes": 7871,
+     "fidelity": 75.4
+    },
+    "12": {
+     "bytes": 15735,
+     "fidelity": 87.67
+    },
+    "16": {
+     "bytes": 20276,
+     "fidelity": 90.05
+    }
+   }
+  }
+ ]
+}

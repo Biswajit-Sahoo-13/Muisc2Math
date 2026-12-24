@@ -1,0 +1,25 @@
+{
+  "hits_original": 3448,
+  "hits_recreated": 3213,
+  "hits_kept_pct": 91.8,
+  "hits_true_pct": 98.5,
+  "held_bass_in_tune_pct": 99.9,
+  "held_bass_cents_off": 4.0,
+  "bass_waveform_corr": 0.981,
+  "loudness_curve_corr": 0.986,
+  "drop_original_s": 271.0,
+  "drop_recreated_s": 271.02,
+  "drop_error_ms": 20,
+  "bytes": 50357,
+  "seconds": 469.19,
+  "bits_per_second": 859,
+  "bpm": 120.0344,
+  "quality": "normal",
+  "source": {
+    "name": "Metre - Lost.mp3",
+    "bytes": 18771533,
+    "sha256": "1d3ee480a5430d8a4ba13f858891c8a1beb56bfeb865a83813c01e92ab4fe2f0",
+    "start_s": 0.0,
+    "duration_s": null
+  }
+}

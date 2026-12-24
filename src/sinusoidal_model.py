@@ -244,7 +244,11 @@ def _prepare_frames(track: SinusoidalTrack) -> Tuple[np.ndarray, ...]:
     times = np.asarray(track.times, dtype=np.float64)
     freqs = np.asarray(track.frequencies, dtype=np.float64)
     amps = np.asarray(track.amplitudes, dtype=np.float64)
-    phases = np.asarray(track.phases, dtype=np.float64)
+    raw_cp = getattr(track, "center_phases", None)
+    if raw_cp is not None and len(raw_cp) == len(track.phases):
+        phases = np.asarray(raw_cp, dtype=np.float64)
+    else:
+        phases = np.asarray(track.phases, dtype=np.float64)
     float(np.median(freqs)) if freqs.size else 0.0
     if freqs.size:
         # Phase 6: Allow wide pitch glides/vibrato (up to 35% of fundamental or 25 Hz)
@@ -266,6 +270,63 @@ def _prepare_frames(track: SinusoidalTrack) -> Tuple[np.ndarray, ...]:
     return times, freqs, amps, phases, a0, decay, anchor
 
 
+def _mq_cubic_phase_trajectory(
+    times: np.ndarray,
+    freqs: np.ndarray,
+    phases: np.ndarray,
+    grid: np.ndarray,
+) -> np.ndarray:
+    """McAulay & Quatieri (1986) C^1 cubic polynomial phase interpolation.
+
+    Unwraps measured frame-center phases ``phases`` sequentially using the
+    trapezoidal frequency integral predictor ``M* = round((theta_k + 0.5*(w_k + w_{k+1})*T - phi_{k+1}) / (2*pi))``
+    and interpolates a cubic polynomial matching both phase and angular
+    frequency ``2*pi*f_k`` at every frame boundary, with linear frequency
+    extrapolation outside ``[times[0], times[-1]]``.
+    """
+    grid = np.asarray(grid, dtype=np.float64)
+    if times.size == 0 or grid.size == 0:
+        return np.zeros(grid.shape, dtype=np.float64)
+    omega = 2.0 * np.pi * np.asarray(freqs, dtype=np.float64)
+    phi = np.asarray(phases, dtype=np.float64)
+    if times.size == 1:
+        return phi[0] + omega[0] * (grid - times[0])
+
+    theta_unw = np.empty(times.size, dtype=np.float64)
+    theta_unw[0] = float(phi[0])
+    for k in range(times.size - 1):
+        tk = max(float(times[k + 1] - times[k]), 1e-12)
+        pred = theta_unw[k] + 0.5 * (omega[k] + omega[k + 1]) * tk
+        m_star = np.round((pred - float(phi[k + 1])) / (2.0 * np.pi))
+        theta_unw[k + 1] = float(phi[k + 1]) + 2.0 * np.pi * m_star
+
+    out = np.empty(grid.shape, dtype=np.float64)
+    before = grid < times[0]
+    after = grid > times[-1]
+    inside = ~(before | after)
+    if np.any(before):
+        out[before] = theta_unw[0] + omega[0] * (grid[before] - times[0])
+    if np.any(after):
+        out[after] = theta_unw[-1] + omega[-1] * (grid[after] - times[-1])
+    if np.any(inside):
+        g_in = grid[inside]
+        idx = np.clip(
+            np.searchsorted(times, g_in, side="right") - 1,
+            0,
+            times.size - 2,
+        )
+        t0 = times[idx]
+        dt = np.maximum(times[idx + 1] - t0, 1e-12)
+        tau = g_in - t0
+        dtheta = theta_unw[idx + 1] - theta_unw[idx]
+        w0 = omega[idx]
+        w1 = omega[idx + 1]
+        c = (3.0 / (dt * dt)) * dtheta - (2.0 * w0 + w1) / dt
+        d = (-2.0 / (dt * dt * dt)) * dtheta + (w0 + w1) / (dt * dt)
+        out[inside] = theta_unw[idx] + w0 * tau + c * (tau * tau) + d * (tau * tau * tau)
+    return out
+
+
 def _trajectories(
     times: np.ndarray,
     freqs: np.ndarray,
@@ -275,6 +336,8 @@ def _trajectories(
     freq_scale: float = 1.0,
     normalize_amp: bool = False,
     grid: Optional[np.ndarray] = None,
+    phases: Optional[np.ndarray] = None,
+    phase_mode: str = "integral",
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return (amplitude, integral, frequency) trajectories on the sample grid.
 
@@ -282,14 +345,24 @@ def _trajectories(
     passes a global (section-offset) grid through it so its trajectories are
     the same math as the analyser's, not a hand-synced copy.
     """
-    f_traj = _interp_track(times, _smooth_envelope(freqs * freq_scale, 3),
-                           n_samples, sr, grid)
+    f_smooth = _smooth_envelope(freqs * freq_scale, 3)
+    f_traj = _interp_track(times, f_smooth, n_samples, sr, grid)
     amp_env = _smooth_envelope(amps)
     if normalize_amp:
         peak = float(np.max(amp_env))
         if peak > 1e-12:
             amp_env = amp_env / peak
     a_traj = _interp_track(times, amp_env, n_samples, sr, grid)
+    if (
+        phase_mode == "mq_cubic"
+        and phases is not None
+        and times.size >= 2
+        and abs(freq_scale - 1.0) < 1e-9
+    ):
+        if grid is None:
+            grid = np.arange(n_samples, dtype=np.float64) / sr
+        integral = _mq_cubic_phase_trajectory(times, f_smooth, phases, grid)
+        return a_traj, integral, f_traj
     integral_frames = np.zeros(times.size, dtype=np.float64)
     if times.size > 1:
         # A 3-frame median, not 9: 9 frames span 104.5 ms, which is 1.25x the
@@ -297,7 +370,6 @@ def _trajectories(
         # excursion (measured 20.00 Hz -> 12.74 Hz) and leaves the upper
         # harmonics untrackable. Three frames span 34.8 ms, well inside the
         # vibrato half period.
-        f_smooth = _smooth_envelope(freqs * freq_scale, 3)
         integral_frames[1:] = np.cumsum(
             2.0 * np.pi * 0.5 * (f_smooth[:-1] + f_smooth[1:]) * np.diff(times)
         )
@@ -315,18 +387,21 @@ def synthesize_track(
     track: SinusoidalTrack,
     n_samples: int,
     sr: int,
+    phase_mode: str = "integral",
 ) -> np.ndarray:
-    """Render one track with an integrated phase trajectory (phase-agnostic).
+    """Render one track with an integrated or MQ cubic phase trajectory.
 
-    The absolute phase offset is not meaningful on its own: the measured STFT
-    phase carries an unknown constant window offset. Callers that have the
-    reference signal should use :func:`refine_track`, which recovers the offset
-    (and the amplitude) by projection instead of assuming a convention.
+    In the default ``"integral"`` mode, phase is integrated from frequency
+    (phase-agnostic) and callers with a reference signal should use
+    :func:`refine_track`. In ``"mq_cubic"`` mode, measured frame-center phases
+    are interpolated using McAulay & Quatieri (1986) cubic polynomials.
     """
-    times, freqs, amps, _phases, _a0, _decay, _anchor = _prepare_frames(track)
+    times, freqs, amps, phases, _a0, _decay, _anchor = _prepare_frames(track)
     if times.size == 0:
         return np.zeros(n_samples, dtype=np.float64)
-    a_traj, integral, _ = _trajectories(times, freqs, amps, n_samples, sr)
+    a_traj, integral, _ = _trajectories(
+        times, freqs, amps, n_samples, sr, phases=phases, phase_mode=phase_mode
+    )
     return a_traj * np.cos(integral)
 
 
@@ -338,6 +413,9 @@ def refine_track(
     glide_tolerance_hz: float = 6.0,
     refine_frequency: bool = True,
     stft_half_window_s: float = 0.0,
+    heterodyne: bool = True,
+    shallow_vibrato_hz: Optional[float] = None,
+    phase_mode: str = "integral",
 ) -> Tuple[np.ndarray, Dict[str, float]]:
     """Fit one track's frequency and complex gain against the reference signal.
 
@@ -405,88 +483,151 @@ def refine_track(
         spread = 0.0
     use_trajectory = spread > abs(glide_tolerance_hz)
 
-    t_axis: Optional[np.ndarray] = None
-    amp_traj: Optional[np.ndarray] = None
-    integral: Optional[np.ndarray] = None
-    support_mask: Optional[np.ndarray] = None
-    trajectory_refined = False
-    if use_trajectory:
-        # The STFT peak of a modulated partial is a smeared estimate of the
-        # instantaneous frequency, and the smear grows with the modulation
-        # depth. Recover the true trajectory by de-chirping, so that the
-        # harmonic multiples of this glide (m*f(t)) are correct too.
-        corrected = None
-        if _HETERODYNE_ENABLED:
-            corrected = _heterodyne_refine_glide(reference, sr, times, freqs)
-        if corrected is not None:
-            freqs = corrected
-            trajectory_refined = True
-        a_traj, integral, _ = _trajectories(
-            times, freqs, amps, n, sr, freq_scale=1.0, normalize_amp=False
-        )
-    else:
-        # The amplitude envelope does not depend on frequency, so compute it
-        # once; the frequency search below would otherwise rebuild both
-        # trajectories on every scalar-minimiser evaluation (~30 per track).
-        amp_traj = _interp_track(times, amps, n, sr)
-        t_axis = np.arange(n, dtype=np.float64) / sr
-
-    # A partial does not exist for ever. The raw envelope is clamped by
-    # np.interp outside the tracked frames, so the rendered track rings at its
-    # boundary amplitude over the entire signal - invented energy (before the
-    # track starts, and for ever after) that poisons the residual test: a
-    # short but real fragment loses more energy outside its window than it
-    # removes inside it, and is pruned even though it genuinely explains part
-    # of the signal. Mask the envelope so the rendered track lives only where
-    # the STFT measurement and the projection window support it: content one
-    # half-window before the first frame (that reach is what the detecting
-    # window measured), constant through the projection window, and past the
-    # last frame a fitted decay extends a little before fading out.
     grid = np.arange(n, dtype=np.float64) / sr
-    # The mask itself is the shared kernel the renderer uses (one
-    # implementation, so analyser and renderer cannot drift), with the
-    # analyser's own release fade: the renderer fades over 0.03 s so a
-    # partial stops at its support instead of trailing off.
     from src.res_synthesis import _support_mask as _shared_support_mask
 
     support_mask = _shared_support_mask(
         grid, t0s, t1s, env_decay, env_a0, stft_half_window_s,
         release_fade_s=_ANALYSER_RELEASE_FADE_S,
     )
+    grid_se = grid[start:end]
+    mask_se = support_mask[start:end]
+    ref_se = reference[start:end]
+    ref_se_e = float(np.dot(ref_se, ref_se))
 
-    def project(freq: float) -> Tuple[float, float, float, np.ndarray]:
-        if use_trajectory:
-            theta = integral + 2.0 * np.pi * (freq - f_guess) * (np.arange(n) / sr)
-            c = a_traj * np.cos(theta)
-            s = a_traj * np.sin(theta)
+    def _project_basis(
+        use_traj_flag: bool,
+        freq: float,
+        a_traj_arr: Optional[np.ndarray],
+        integral_arr: Optional[np.ndarray],
+        amp_traj_arr: Optional[np.ndarray],
+        need_sig: bool = True,
+    ) -> Tuple[float, float, float, Optional[np.ndarray]]:
+        if use_traj_flag:
+            env_se = a_traj_arr[start:end] * mask_se
+            theta_se = integral_arr[start:end] + 2.0 * np.pi * (freq - f_guess) * grid_se
+            c_se = env_se * np.cos(theta_se)
+            s_se = env_se * np.sin(theta_se)
         else:
-            ang = 2.0 * np.pi * freq * t_axis
-            c = amp_traj * np.cos(ang)
-            s = amp_traj * np.sin(ang)
-        c = c * support_mask
-        s = s * support_mask
-        mat = np.column_stack((c[start:end], s[start:end]))
-        coefs, *_ = np.linalg.lstsq(mat, reference[start:end], rcond=None)
-        sig = np.zeros(n, dtype=np.float64)
-        sig += coefs[0] * c + coefs[1] * s
-        energy = float(np.sum((reference[start:end] - mat @ coefs) ** 2))
-        return energy, float(coefs[0]), float(coefs[1]), sig
+            env_se = amp_traj_arr[start:end] * mask_se
+            ang_se = 2.0 * np.pi * freq * grid_se
+            c_se = env_se * np.cos(ang_se)
+            s_se = env_se * np.sin(ang_se)
+        cc_n = float(np.dot(c_se, c_se))
+        ss_n = float(np.dot(s_se, s_se))
+        cs_n = float(np.dot(c_se, s_se))
+        ct = float(np.dot(c_se, ref_se))
+        st_ = float(np.dot(s_se, ref_se))
+        det = cc_n * ss_n - cs_n * cs_n
+        if det > 1e-18 * max(1.0, cc_n * ss_n):
+            c0 = (ss_n * ct - cs_n * st_) / det
+            c1 = (cc_n * st_ - cs_n * ct) / det
+        else:
+            mat = np.column_stack((c_se, s_se))
+            coefs, *_ = np.linalg.lstsq(mat, ref_se, rcond=None)
+            c0, c1 = float(coefs[0]), float(coefs[1])
+        energy = max(0.0, ref_se_e - (c0 * ct + c1 * st_))
+        if not need_sig:
+            return energy, c0, c1, None
+        if use_traj_flag:
+            theta = integral_arr + 2.0 * np.pi * (freq - f_guess) * grid
+            sig_out = (c0 * np.cos(theta) + c1 * np.sin(theta)) * (a_traj_arr * support_mask)
+        else:
+            ang = 2.0 * np.pi * freq * grid
+            sig_out = (c0 * np.cos(ang) + c1 * np.sin(ang)) * (amp_traj_arr * support_mask)
+        return energy, c0, c1, sig_out
 
-    best_f = f_guess
-    if refine_frequency:
-        def objective(f: float) -> float:
-            return project(f)[0]
+    def _fit_best_freq(
+        use_traj_flag: bool,
+        a_traj_arr: Optional[np.ndarray],
+        integral_arr: Optional[np.ndarray],
+        amp_traj_arr: Optional[np.ndarray],
+    ) -> Tuple[float, float, float, float, np.ndarray]:
+        bf = f_guess
+        if refine_frequency:
+            def obj(f: float) -> float:
+                return _project_basis(use_traj_flag, f, a_traj_arr, integral_arr, amp_traj_arr, need_sig=False)[0]
 
-        try:
-            t_support = (end - start) / float(sr)
-            best_f = _main_lobe_refine(
-                objective, f_guess, sr, t_support,
-                tol_hz=abs(freq_tolerance_hz),
+            try:
+                t_support = (end - start) / float(sr)
+                bf = _main_lobe_refine(
+                    obj, f_guess, sr, t_support,
+                    tol_hz=abs(freq_tolerance_hz),
+                )
+            except Exception:
+                bf = f_guess
+        en, cc, sc, sg = _project_basis(use_traj_flag, bf, a_traj_arr, integral_arr, amp_traj_arr, need_sig=True)
+        return bf, en, cc, sc, sg
+
+    a_traj: Optional[np.ndarray] = None
+    integral: Optional[np.ndarray] = None
+    amp_traj: Optional[np.ndarray] = None
+    trajectory_refined = False
+
+    if (
+        not use_trajectory
+        and shallow_vibrato_hz is not None
+        and times.size >= 8
+        and spread > abs(shallow_vibrato_hz)
+        and heterodyne
+        and _HETERODYNE_ENABLED
+    ):
+        corrected = _heterodyne_refine_glide(reference, sr, times, freqs)
+        if corrected is not None:
+            corr_spread = (
+                float(np.max(corrected) - np.min(corrected))
+                if f_guess <= 150.0
+                else float(np.percentile(corrected, 95) - np.percentile(corrected, 5))
             )
-        except Exception:
-            best_f = f_guess
+            if corr_spread > abs(shallow_vibrato_hz):
+                amp_traj_const = _interp_track(times, amps, n, sr)
+                _, const_energy, _, _, _ = _fit_best_freq(
+                    False, None, None, amp_traj_const
+                )
+                # corrected is heterodyne-refined, so raw STFT center_phases no
+                # longer match corrected; always integrate phase.
+                a_traj_g, integral_g, _ = _trajectories(
+                    times, corrected, amps, n, sr, freq_scale=1.0, normalize_amp=False,
+                    phases=phases, phase_mode="integral",
+                )
+                _, glide_energy, _, _, _ = _fit_best_freq(
+                    True, a_traj_g, integral_g, None
+                )
+                if glide_energy <= 0.85 * const_energy:
+                    use_trajectory = True
+                    trajectory_refined = True
+                    freqs = corrected
+                    a_traj = a_traj_g
+                    integral = integral_g
+                else:
+                    amp_traj = amp_traj_const
 
-    _, c_coef, s_coef, sig = project(best_f)
+    if use_trajectory:
+        # The STFT peak of a modulated partial is a smeared estimate of the
+        # instantaneous frequency, and the smear grows with the modulation
+        # depth. Recover the true trajectory by de-chirping, so that the
+        # harmonic multiples of this glide (m*f(t)) are correct too.
+        if not trajectory_refined:
+            corrected = None
+            if heterodyne and _HETERODYNE_ENABLED:
+                corrected = _heterodyne_refine_glide(reference, sr, times, freqs)
+            if corrected is not None:
+                freqs = corrected
+                trajectory_refined = True
+            eff_phase_mode = "integral" if trajectory_refined else phase_mode
+            a_traj, integral, _ = _trajectories(
+                times, freqs, amps, n, sr, freq_scale=1.0, normalize_amp=False,
+                phases=phases, phase_mode=eff_phase_mode,
+            )
+    elif amp_traj is None:
+        # The amplitude envelope does not depend on frequency, so compute it
+        # once; the frequency search below would otherwise rebuild both
+        # trajectories on every scalar-minimiser evaluation (~30 per track).
+        amp_traj = _interp_track(times, amps, n, sr)
+
+    best_f, _, c_coef, s_coef, sig = _fit_best_freq(
+        use_trajectory, a_traj, integral, amp_traj
+    )
     coeff = float(np.hypot(c_coef, s_coef))
     phase = float(np.arctan2(s_coef, c_coef))
     params = {
@@ -690,7 +831,8 @@ def _reconstruct_window_task(args: Tuple[Any, ...]) -> Dict[str, Any]:
     parallel result is bit-for-bit identical to the serial loop.
     """
     (chunk, sr, n_fft, hop_length, threshold, max_tracks, min_track_frames,
-     refine_frequency, min_residual_ratio, seed, glide_tolerance_hz) = args
+     refine_frequency, min_residual_ratio, seed, glide_tolerance_hz,
+     shallow_vibrato_hz, zero_pad_factor, use_lp, phase_mode) = args
     return sinusoidal_reconstruction(
         chunk,
         sr,
@@ -706,6 +848,10 @@ def _reconstruct_window_task(args: Tuple[Any, ...]) -> Dict[str, Any]:
         window_s=0.0,
         glide_tolerance_hz=glide_tolerance_hz,
         workers=1,
+        shallow_vibrato_hz=shallow_vibrato_hz,
+        zero_pad_factor=zero_pad_factor,
+        use_lp=use_lp,
+        phase_mode=phase_mode,
     )
 
 
@@ -725,6 +871,10 @@ def _reconstruction_windowed(
     glide_tolerance_hz: float = 6.0,
     workers: Optional[int] = None,
     progress: Optional[Callable[[str, float, str], None]] = None,
+    shallow_vibrato_hz: Optional[float] = None,
+    zero_pad_factor: int = 1,
+    use_lp: bool = False,
+    phase_mode: str = "integral",
 ) -> Dict[str, Any]:
     """Run the reconstruction section-by-section.
 
@@ -754,7 +904,8 @@ def _reconstruction_windowed(
         tasks.append((
             chunk, sr, n_fft, hop_length, threshold, max_tracks,
             min_track_frames, refine_frequency, min_residual_ratio,
-            seed, glide_tolerance_hz,
+            seed, glide_tolerance_hz, shallow_vibrato_hz,
+            zero_pad_factor, use_lp, phase_mode,
         ))
 
     n_workers = (
@@ -887,6 +1038,7 @@ def _harmonic_glide_track(
     out.frequencies = [f * harmonic for f in freqs]
     out.amplitudes = list(amps)
     out.phases = [0.0] * len(times)
+    out.center_phases = [0.0] * len(times)
     out.frame_indices = list(base_track.frame_indices)
     return out
 
@@ -895,6 +1047,7 @@ def _in_glide_corridor(
     params: Dict[str, Any],
     base_params: Dict[str, Any],
     max_duration_ratio: float = 0.5,
+    active_duration_s: Optional[float] = None,
 ) -> bool:
     """Is ``params`` a short fragment inside ``base_params``'s swept corridor?
 
@@ -922,7 +1075,13 @@ def _in_glide_corridor(
         return False
     if t0 < b0 - 1e-9 or t1 > b1 + 1e-9:
         return False
-    return (t1 - t0) <= max_duration_ratio * (b1 - b0)
+    span_dur = t1 - t0
+    eff_dur = (
+        min(span_dur, float(active_duration_s))
+        if active_duration_s is not None
+        else span_dur
+    )
+    return eff_dur <= max_duration_ratio * (b1 - b0)
 
 
 _SHADOWING_ENABLED = os.environ.get("RES_NO_SHADOW", "") == ""
@@ -941,6 +1100,8 @@ def _expand_harmonic_glides(
     max_harmonic: int = 10,
     max_fundamental_hz: float = 1200.0,
     min_family: int = 3,
+    shallow_vibrato_hz: Optional[float] = None,
+    phase_mode: str = "integral",
 ) -> Tuple[
     List[Tuple[SinusoidalTrack, Dict[str, Any], np.ndarray, float]], int, int
 ]:
@@ -967,29 +1128,41 @@ def _expand_harmonic_glides(
                     return True
         return False
 
+    span_s = n_samples / float(sr)
+    min_base_dur_s = min(0.5, 0.35 * span_s)
+
     glides = [
-        (tr, pr)
-        for tr, pr, _, _ in accepted
+        (tr, pr, sg)
+        for tr, pr, sg, _ in accepted
         if pr.get("model") == "glide" and pr.get("trajectory")
         and (pr.get("trajectory_refined") or _EXPAND_UNGATED)
+        and (float(pr.get("end_time", 0.0)) - float(pr.get("start_time", 0.0))) >= min_base_dur_s
+        and len(tr.times) >= 8
         and not is_harmonic_of_lower(float(pr.get("frequency", 0.0)))
     ]
     if not glides:
         return accepted, 0, 0
 
+    base_ids = {id(tr) for tr, _, _ in glides}
+    corridors: List[Tuple[float, float, float, float]] = []
+    base_energy_map: Dict[int, float] = {}
     next_id = 1 + max((int(t.track_id) for t, _, _, _ in accepted), default=0)
-    candidates: List[Tuple[SinusoidalTrack, int, SinusoidalTrack]] = []
-    for base_index, (base_track, base_params) in enumerate(glides):
+    candidates: List[Tuple[SinusoidalTrack, int, SinusoidalTrack, int]] = []
+    for base_index, (base_track, base_params, base_sig) in enumerate(glides):
         base_f = float(base_params.get("frequency", 0.0))
         if base_f <= 0.0 or base_f > max_fundamental_hz:
             continue
         traj = base_params["trajectory"]
-        f_max = float(max(traj["f_hz"]))
-        np.asarray(traj["t"], dtype=np.float64)
-        np.asarray(traj["f_hz"], dtype=np.float64)
+        f_lo = float(min(traj["f_hz"]))
+        f_hi = float(max(traj["f_hz"]))
+        b0 = float(traj["t"][0])
+        b1 = float(traj["t"][-1])
+        base_energy_map[base_index] = float(np.sum(base_sig ** 2))
         for m in range(2, max_harmonic + 1):
-            if m * f_max > 0.95 * nyquist:
+            if m * f_hi > 0.95 * nyquist:
                 break
+            if f_hi - f_lo > 1.0 and b1 > b0:
+                corridors.append((m * f_lo, m * f_hi, b0, b1))
             cand = _harmonic_glide_track(base_track, base_params, m, next_id)
             if cand is None:
                 continue
@@ -998,47 +1171,67 @@ def _expand_harmonic_glides(
     if not candidates:
         return accepted, 0, 0
 
+    # Refund corridor suspects into a working residual before fitting harmonic
+    # candidates so OMP caustic subtraction does not steal harmonic energy.
+    suspects: List[Tuple[SinusoidalTrack, Dict[str, Any], np.ndarray, float]] = []
+    clean_accepted: List[Tuple[SinusoidalTrack, Dict[str, Any], np.ndarray, float]] = []
+    work_residual = residual.copy()
+    for item in accepted:
+        tr, pr, sg, en = item
+        if id(tr) not in base_ids and _SHADOWING_ENABLED and corridors:
+            f_p = float(pr.get("frequency", 0.0))
+            t0_p = float(pr.get("start_time", 0.0))
+            t1_p = float(pr.get("end_time", 0.0))
+            if any(
+                c_lo <= f_p <= c_hi and t0_p >= b0 - 1e-9 and t1_p <= b1 + 1e-9
+                for c_lo, c_hi, b0, b1 in corridors
+            ):
+                suspects.append(item)
+                work_residual = work_residual + sg
+                continue
+        clean_accepted.append(item)
+
     scored: List[Tuple[float, int, SinusoidalTrack, Dict[str, Any], np.ndarray, int]] = []
-    for base_index, (base_track, m, cand, cand_base) in enumerate(candidates):
+    energy_before_score = float(np.sum(work_residual ** 2))
+    for _base_track, m, cand, cand_base in candidates:
         try:
             sig, params = refine_track(
-                cand, residual, sr, refine_frequency=True,
+                cand, work_residual, sr, refine_frequency=True,
                 stft_half_window_s=stft_half_window_s,
                 glide_tolerance_hz=glide_tolerance_hz,
+                heterodyne=False,
             )
         except Exception:
             continue
-        energy_before = float(np.sum(residual ** 2))
-        energy_after = float(np.sum((residual - sig) ** 2))
-        if energy_after <= energy_before - min_energy_drop:
+        energy_after = float(np.sum((work_residual - sig) ** 2))
+        req_drop = max(min_energy_drop, 1e-4 * base_energy_map.get(cand_base, 0.0))
+        if energy_after <= energy_before_score - req_drop:
             scored.append(
-                (energy_before - energy_after, m, cand, params, sig, cand_base)
+                (energy_before_score - energy_after, m, cand, params, sig, cand_base)
             )
     scored.sort(key=lambda item: -item[0])
 
-    harmonics_accepted = 0
-    harmonic_bases: List[Dict[str, Any]] = []
     accepted_harmonics: List[
         Tuple[SinusoidalTrack, Dict[str, Any], np.ndarray, float, int]
     ] = []
-    for _, m, cand, params, sig, base_index in scored:
+    for _, _m, cand, params, _sig, base_index in scored:
         try:
             sig, params = refine_track(
-                cand, residual, sr, refine_frequency=True,
+                cand, work_residual, sr, refine_frequency=True,
                 stft_half_window_s=stft_half_window_s,
                 glide_tolerance_hz=glide_tolerance_hz,
+                heterodyne=False,
             )
         except Exception:
             continue
-        energy_before = float(np.sum(residual ** 2))
-        residual = residual - sig
-        energy_after = float(np.sum(residual ** 2))
-        if energy_after > energy_before - min_energy_drop:
-            residual = residual + sig
+        energy_before = float(np.sum(work_residual ** 2))
+        work_residual = work_residual - sig
+        energy_after = float(np.sum(work_residual ** 2))
+        req_drop = max(min_energy_drop, 1e-4 * base_energy_map.get(base_index, 0.0))
+        if energy_after > energy_before - req_drop:
+            work_residual = work_residual + sig
             continue
         accepted_harmonics.append((cand, params, sig, energy_after, base_index))
-        harmonics_accepted += 1
-        harmonic_bases.append(params)
 
     # Parameter-overfit guard: a harmonic *family* is only used when the
     # family is real. One isolated harmonic of a partial that is not a
@@ -1053,38 +1246,100 @@ def _expand_harmonic_glides(
         item for item in accepted_harmonics
         if family_size[item[4]] >= min_family
     ]
+    if not keep:
+        return accepted, 0, 0
+
     dropped = len(accepted_harmonics) - len(keep)
     if dropped:
-        # Roll the dropped harmonics back into the residual: they were
+        # Roll the dropped harmonics back into the working residual: they were
         # subtracted while the family was being tested.
-        for cand, params, sig, _, _ in accepted_harmonics:
+        for cand, _params, sig, _, _ in accepted_harmonics:
             if any(item[0] is cand for item in keep):
                 continue
-            residual = residual + sig
+            work_residual = work_residual + sig
+
+    kept = list(clean_accepted)
     for cand, params, sig, energy_after, _ in keep:
-        accepted.append((cand, params, sig, energy_after))
+        kept.append((cand, params, sig, energy_after))
 
     shadowed = 0
-    kept: List[Tuple[SinusoidalTrack, Dict[str, Any], np.ndarray, float]] = []
-    # A corridor belongs to a *full-span* glide: a fragment is a caustic of
-    # it. Restricting the corridors to the full-span glides keeps a short
-    # note that merely happens to sit inside a swept range from being
-    # shadowed.
-    span_s = n_samples / float(sr)
     corridor_bases = [
-        pr for _, pr, _, _ in accepted
+        pr for _, pr, _, _ in kept
         if pr.get("trajectory")
         and (float(pr.get("end_time", 0.0)) - float(pr.get("start_time", 0.0)))
         >= 0.5 * span_s
     ]
-    for tr, pr, sg, en in accepted:
-        if _SHADOWING_ENABLED and any(
-            _in_glide_corridor(pr, bp) for bp in corridor_bases
-        ):
+    for tr, pr, orig_sg, _en in suspects:
+        if len(tr.times) >= 2:
+            dts = np.diff(np.asarray(tr.times, dtype=np.float64))
+            hop_est = float(np.min(dts))
+            active_dur_s = float(np.sum(dts[dts <= 1.5 * hop_est]))
+        else:
+            active_dur_s = 0.0
+        in_corridor = _SHADOWING_ENABLED and any(
+            _in_glide_corridor(pr, bp, active_duration_s=active_dur_s)
+            for bp in corridor_bases
+        )
+        # M1 edge case (Bug A): a pre-expand 'glide' model is NOT proof that a
+        # corridor suspect is a caustic. A few contaminated edge frames can
+        # push a genuinely stationary tone's freq_spread_hz past the glide
+        # gate (especially with use_lp=True / >= 8 frames), and keying the
+        # re-test on the PRE-expand model blindly deletes that tone. Every
+        # corridor suspect is re-tested against the post-harmonic residual;
+        # the post-fit criteria below decide caustic vs independent note.
+        # (Blindly shadowing every corridor suspect was measured to lose
+        # genuine short stationary tones - DEAD_ENDS M1 iteration 1.)
+        # Re-test every suspect against post-harmonic work_residual so
+        # genuine independent notes survive while redundant sideband
+        # caustics drop.
+        try:
+            sig2, pr2 = refine_track(
+                tr, work_residual, sr, refine_frequency=True,
+                stft_half_window_s=stft_half_window_s,
+                glide_tolerance_hz=glide_tolerance_hz,
+                shallow_vibrato_hz=shallow_vibrato_hz,
+                phase_mode=phase_mode,
+            )
+        except Exception:
             shadowed += 1
             continue
-        kept.append((tr, pr, sg, en))
-    return kept, harmonics_accepted, shadowed
+        energy_before = float(np.sum(work_residual ** 2))
+        energy_after = float(np.sum((work_residual - sig2) ** 2))
+        retained_drop = energy_before - energy_after
+        if in_corridor:
+            # M1 edge case (Bug B): orig_sg carries the fitted decay tail all
+            # the way to end_time + hold_s (up to 1.5 s). sum(orig_sg**2)
+            # therefore counts energy OUTSIDE the window refine_track fits,
+            # which makes a genuine decaying stationary tone look like it was
+            # only half explained and gets it dropped. Compare against the
+            # net/masked energy drop inside that same active window instead.
+            t0_p = float(pr.get("start_time", 0.0))
+            t1_p = float(pr.get("end_time", 0.0))
+            pre_start_p = (
+                max(0.0, t0_p - stft_half_window_s)
+                if stft_half_window_s > 0.0 else t0_p
+            )
+            s_i = max(0, int(pre_start_p * sr))
+            e_i = min(len(orig_sg), int(t1_p * sr) + int(0.25 * sr))
+            if e_i - s_i < 64:
+                e_i = min(len(orig_sg), s_i + int(0.25 * sr))
+            orig_net_drop = float(np.sum(orig_sg[s_i:e_i] ** 2))
+            if not (
+                pr2.get("model") == "constant"
+                and float(pr2.get("projection_gain", 0.0)) >= 0.5
+                and (orig_net_drop <= 0.0 or retained_drop >= 0.5 * orig_net_drop)
+                and retained_drop >= min_energy_drop
+            ):
+                shadowed += 1
+                continue
+        if energy_after <= energy_before - min_energy_drop:
+            work_residual = work_residual - sig2
+            kept.append((tr, pr2, sig2, energy_after))
+        else:
+            shadowed += 1
+
+    residual[:] = work_residual
+    return kept, len(keep), shadowed
 
 
 def _heterodyne_refine_glide(
@@ -1203,6 +1458,10 @@ def sinusoidal_reconstruction(
     glide_tolerance_hz: float = 6.0,
     workers: Optional[int] = None,
     progress: Optional[Callable[[str, float, str], None]] = None,
+    shallow_vibrato_hz: Optional[float] = None,
+    zero_pad_factor: int = 1,
+    use_lp: bool = False,
+    phase_mode: str = "integral",
 ) -> Dict[str, Any]:
     """Full analysis/synthesis round trip using the SMS model.
 
@@ -1241,15 +1500,23 @@ def sinusoidal_reconstruction(
             window_s=window_s, add_noise_layer=add_noise_layer,
             glide_tolerance_hz=glide_tolerance_hz,
             workers=workers, progress=progress,
+            shallow_vibrato_hz=shallow_vibrato_hz,
+            zero_pad_factor=zero_pad_factor,
+            use_lp=use_lp,
+            phase_mode=phase_mode,
         )
 
     from src.analysis import compute_normalized_stft
 
-    stft_res = compute_normalized_stft(y, sr=sr, n_fft=n_fft, hop_length=hop_length)
+    stft_res = compute_normalized_stft(
+        y, sr=sr, n_fft=n_fft, hop_length=hop_length,
+        zero_pad_factor=zero_pad_factor,
+    )
     tracks = track_sinusoids(
         stft_res,
         threshold=threshold,
         min_track_duration_frames=min_track_frames,
+        use_lp=use_lp,
     )
     tracks = select_tracks_banded(tracks, max_tracks)
 
@@ -1276,6 +1543,8 @@ def sinusoidal_reconstruction(
             track, residual, sr, refine_frequency=refine_frequency,
             stft_half_window_s=(n_fft / 2.0) / sr,
             glide_tolerance_hz=glide_tolerance_hz,
+            shallow_vibrato_hz=shallow_vibrato_hz,
+            phase_mode=phase_mode,
         )
         energy_before = float(np.sum(residual ** 2))
         residual = residual - sig
@@ -1300,6 +1569,8 @@ def sinusoidal_reconstruction(
         accepted, residual, sr, n_samples, min_energy_drop,
         stft_half_window_s=(n_fft / 2.0) / sr,
         glide_tolerance_hz=glide_tolerance_hz,
+        shallow_vibrato_hz=shallow_vibrato_hz,
+        phase_mode=phase_mode,
     )
     pruned += shadowed
 

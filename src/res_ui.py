@@ -328,6 +328,15 @@ def run_res_payload(
     mrstft_lane: bool = False,
     polish: bool = False,
     joint_refine: bool = False,
+    use_hpss: bool = True,
+    n_fft: int = 2048,
+    hop_length: int = 256,
+    glide_tolerance_hz: float = 6.0,
+    max_tracks: int = 400,
+    per_section_monotonic: bool = False,
+    in_loop_ola: bool = False,
+    zero_pad_factor: int = 1,
+    use_lp: bool = False,
 ) -> Dict[str, Any]:
     """Analyze ``upload_bytes`` with the RES loop and collect display artifacts.
 
@@ -393,11 +402,19 @@ def run_res_payload(
 
     tracker.begin("prepare", "loading audio, HPSS split, beat detection")
 
+    y_src, _ = load_audio(saved, target_sr=sr)
+    if duration and duration > 0.0:
+        y_src = y_src[: int(duration * sr)]
+
     ledger = build_evidence(
-        str(saved), str(ev_dir), sr=sr, max_duration=duration,
-        window_s=window_s, threshold=0.01, max_tracks=400,
+        y_src, str(ev_dir), sr=sr, max_duration=duration,
+        window_s=window_s, n_fft=n_fft, hop_length=hop_length,
+        threshold=0.01, max_tracks=int(max_tracks), use_hpss=use_hpss,
+        glide_tolerance_hz=glide_tolerance_hz,
+        zero_pad_factor=int(zero_pad_factor), use_lp=bool(use_lp),
         progress=_cb,
     )
+    ledger["source"] = str(saved)
     tracker.end("evidence complete")
     start_corr = float(ledger["best"]["correlation"])
     if progress is not None:
@@ -461,7 +478,7 @@ def run_res_payload(
         ledger = multi
     else:
         ledger = run_loop(
-            ledger, str(saved), str(out_dir),
+            ledger, y_src, str(out_dir),
             iterations=iterations, target_corr=target_corr, bank=bank,
             progress_fn=_prog if progress is not None else None,
             enable_noise=enable_noise, spectral_lane=spectral_lane,
@@ -469,6 +486,8 @@ def run_res_payload(
             energy_parity=energy_parity, parity_mode=parity_mode,
             mrstft_lane=mrstft_lane, polish=polish,
             joint_refine=joint_refine,
+            per_section_monotonic=per_section_monotonic,
+            in_loop_ola=in_loop_ola,
         )
     if progress is not None:
         progress.update(stage="packaging", stage_pct=1.0,

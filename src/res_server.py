@@ -11,10 +11,19 @@ Deliberately stdlib-only (no FastAPI/Flask dependency): the surface is two
 endpoints.
 
 - ``GET /api/health`` - liveness probe the popup pings on open.
+- ``GET /api/presets`` - the preset registry (src/res_presets.py), so
+  clients render engine presets as data instead of keeping local copies.
+- ``GET /beat`` - the beat-equation player (``site/beat.html``).
+- ``POST /api/beat`` - raw WAV bytes in; the song's beat equations out, as
+  base64 ``.m2m`` plus a report measured from the two sounds
+  (:mod:`src.beat_equation`, :mod:`src.beat_match`). Query: ``name``,
+  ``quality`` (tiny/normal/high).
 - ``POST /api/recreate`` - raw WAV bytes as the request body; options are
-  query parameters (``name``, ``duration``, ``iterations``, ``noise``,
-  ``lane``, ``parity``, ``polish``, ``mrstft``, ``joint``, ``stems``,
-  ``audio``). Response: JSON with metrics, fidelity, trail, equations.
+  query parameters: ``preset`` (fast/standard/full/full-stems) plus
+  optional per-flag overrides (``iterations``, ``noise``, ``lane``,
+  ``parity``, ``polish``, ``mrstft``, ``joint``, ``stems``) and request
+  fields (``name``, ``duration``, ``audio``). Response: JSON with metrics,
+  fidelity, trail, equations.
 
 Security posture: binds 127.0.0.1 by default (``--host`` to expose, at
 your own risk), runs ONE job at a time (the engine is CPU-heavy; a second
@@ -26,31 +35,50 @@ audio you send, and the server makes no outbound requests of any kind.
 from __future__ import annotations
 
 import base64
+import io
 import json
+import mimetypes
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from typing import Any, Dict
 
+from src.res_presets import (
+    DEFAULT_PRESET,
+    public_registry,
+    resolve,
+)
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+SITE_DIR = ROOT_DIR / "site"
+
 # 40 MB of WAV is ~11 minutes at 22.05 kHz mono 16-bit - far past anything
 # the engine should analyse in one request.
 MAX_BODY_BYTES = 40 * 1024 * 1024
+# The beat player sends whole songs in full-rate stereo: ten minutes.
+MAX_BEAT_BYTES = 110 * 1024 * 1024
 
-# The out-of-the-box preset mirrors the README's full-fidelity example:
-# noise layer + spectral lane + loudness parity. The experimental flags
-# (polish, mrstft lane, joint refine) stay opt-in.
-_DEFAULTS = {
+# Request-level fields (not engine flags - they live in the preset registry).
+_REQUEST_DEFAULTS = {
     "duration": 15.0,
-    "iterations": 6,
-    "noise": 1,
-    "lane": 1,
-    "parity": "rms",
-    "polish": 0,
-    "mrstft": 0,
-    "joint": 0,
     "audio": 1,
+}
+
+# Legacy query names -> registry field names, so existing callers (the e2e
+# script, old popup builds) keep working; the preset fills anything absent.
+_OVERRIDE_KEYS = {
+    "iterations": "iterations",
+    "noise": "enable_noise",
+    "lane": "spectral_lane",
+    "parity": "parity_mode",
+    "polish": "polish",
+    "mrstft": "mrstft_lane",
+    "joint": "joint_refine",
+    "stems": "stem_mode",
 }
 
 JOB_LOCK = threading.Lock()
@@ -60,31 +88,62 @@ def _clamp(name: str, value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
 
 
-def recreate(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
+def _model_bytes(ledger_path: Any, equations: str) -> int:
+    """What the equations weigh as a file somebody could play.
+
+    The readable sheet leaves out the glide curves and noise shapes, so its
+    length was never the size of the model: a stems run reported 92 KB of
+    text for equations that need 145 KB or more.
+    """
+    from src.m2m_file import pack
+
+    try:
+        with open(str(ledger_path), encoding="utf-8") as fh:
+            return len(pack(json.load(fh)))
+    except (OSError, ValueError, KeyError):
+        return len(equations.encode("utf-8"))
+
+
+def recreate(body: bytes, query: Dict[str, list], root=None) -> Dict[str, Any]:
     """Run the RES loop on one uploaded WAV; return the extension payload.
 
-    Split from the HTTP layer so tests can call it directly.
+    Split from the HTTP layer so tests can call it directly. ``root``
+    anchors the upload/output directories (tests point it at tmp_path so
+    they do not litter data/uploads with test clips).
     """
     from src.res_ui import run_res_payload
 
     q = {k: v[-1] for k, v in query.items() if v}
 
-    def _flag(key: str) -> bool:
-        return str(q.get(key, _DEFAULTS[key])) in ("1", "true", "yes", "on")
-
-    duration = _clamp("duration", float(q.get("duration", _DEFAULTS["duration"])), 2.0, 60.0)
-    iterations = int(_clamp("iterations", float(q.get("iterations", _DEFAULTS["iterations"])), 1.0, 12.0))
-    parity = str(q.get("parity", _DEFAULTS["parity"]))
-    if parity not in ("ls", "rms"):
-        parity = "rms"
-    stems = str(q.get("stems", "none"))
-    if stems not in ("none", "auto", "demucs"):
-        stems = "none"
+    duration = _clamp(
+        "duration",
+        float(q.get("duration", _REQUEST_DEFAULTS["duration"])),
+        2.0, 60.0,
+    )
+    preset = str(q.get("preset", DEFAULT_PRESET))
+    overrides = {
+        field: q[legacy]
+        for legacy, field in _OVERRIDE_KEYS.items()
+        if legacy in q
+    }
+    opts = resolve(preset, overrides)
+    include_audio = str(q.get("audio", _REQUEST_DEFAULTS["audio"])) in (
+        "1", "true", "yes", "on"
+    )
     name = str(q.get("name", "capture.wav"))[:80] or "capture.wav"
     if not name.lower().endswith(".wav"):
         name += ".wav"
 
     t0 = time.time()
+    genre = str(q.get("genre", "")).strip().lower()
+    extra_kw: Dict[str, Any] = {}
+    if genre in ("retro", "funk", "edm"):
+        extra_kw = {
+            "use_hpss": False,
+            "n_fft": 1024,
+            "hop_length": 128,
+            "glide_tolerance_hz": 2.5,
+        }
     # An empty progress dict lets run_res_payload keep its iteration history
     # in stems mode too (the multitrack ledger has no "iterations" list, and
     # the trail otherwise comes back empty).
@@ -92,17 +151,19 @@ def recreate(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
         body,
         name,
         duration=duration,
-        iterations=iterations,
+        iterations=opts["iterations"],
         bank=True,
-        stem_mode=stems,
-        enable_noise=_flag("noise"),
-        spectral_lane=_flag("lane"),
+        stem_mode=opts["stem_mode"],
+        enable_noise=opts["enable_noise"],
+        spectral_lane=opts["spectral_lane"],
         energy_parity=True,
-        parity_mode=parity,
-        polish=_flag("polish"),
-        mrstft_lane=_flag("mrstft"),
-        joint_refine=_flag("joint"),
+        parity_mode=opts["parity_mode"],
+        polish=opts["polish"],
+        mrstft_lane=opts["mrstft_lane"],
+        joint_refine=opts["joint_refine"],
         progress={},
+        root=root,
+        **extra_kw,
     )
     equations = payload.get("equations") or ""
     sections = payload.get("sections") or []
@@ -117,7 +178,7 @@ def recreate(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
         "sections": sections,
         "equations": equations,
         "equation_count": sum(int(s.get("partials", 0)) for s in sections),
-        "equation_bytes": len(equations.encode("utf-8")),
+        "equation_bytes": _model_bytes(payload.get("ledger_path"), equations),
         "classes": payload.get("equation_classes") or [],
         "accepted_hypotheses": len(payload.get("accepted") or []),
         "separation_note": payload.get("separation_note"),
@@ -127,12 +188,108 @@ def recreate(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
         },
         "elapsed_s": round(time.time() - t0, 1),
     }
-    if _flag("audio"):
+    if include_audio:
         best = payload.get("best_bytes") or b""
         if best:
             out["best_wav_b64"] = base64.b64encode(best).decode("ascii")
             out["best_wav_bytes"] = len(best)
+    out["preset"] = preset
     return out
+
+
+def graphs_for_audio(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
+    """Run the fast beat-synced multi-part equation & graph extractor."""
+    from src.song_recreation import extract_song_graphs
+
+    q = {k: v[-1] for k, v in query.items() if v}
+    duration = _clamp("duration", float(q.get("duration", 12.0)), 2.0, 30.0)
+    genre = str(q.get("genre", "auto")).strip().lower() or "auto"
+    if genre not in ("auto", "edm", "funk", "retro", "acoustic"):
+        raise ValueError(f"unknown genre {genre!r}")
+    name = str(q.get("name", "track.wav"))[:80] or "track.wav"
+    mode_raw = q.get("mode")
+    mode = str(mode_raw).strip().lower() if mode_raw else None
+    if mode is not None and mode not in ("practical", "research"):
+        raise ValueError(f"unknown mode {mode!r} (practical or research)")
+    preset = str(q.get("preset", "")).strip().lower() or None
+    return extract_song_graphs(
+        body, sr=22050, max_duration=duration, genre=genre, name=name,
+        mode=mode, preset=preset,
+    )
+
+
+def beat_equations(body: bytes, query: Dict[str, list]) -> Dict[str, Any]:
+    """A whole song to beat equations: ``.m2m`` bytes and an honest report."""
+    import soundfile as sf
+
+    from src.beat_equation import SR, find_drops
+    from src.beat_song import song_to_beat
+
+    q = {k: v[-1] for k, v in query.items() if v}
+    t0 = time.time()
+    y, sr = sf.read(io.BytesIO(body), dtype="float64", always_2d=True)
+    if sr != SR:
+        import librosa
+
+        y = librosa.resample(y.T, orig_sr=sr, target_sr=SR).T
+    done = song_to_beat(y[:, :2], SR, str(q.get("name", "song"))[:80], str(q.get("quality", "best")))
+    waves = done["recipe"]["format"] == "m2m-wave"
+    notes = done["recipe"]["meta"] if waves else {"bpm": done["recipe"]["bpm"], "drops": find_drops(done["recipe"])}
+    return {
+        "ok": True, "m2m": base64.b64encode(done["data"]).decode("ascii"), "bytes": len(done["data"]),
+        "bpm": notes.get("bpm"), "drops_s": notes.get("drops", []), "report": done["report"],
+        "elapsed_s": round(time.time() - t0, 1),
+    }
+
+
+def _demo_clip_wav(clip_id: str) -> bytes | None:
+    """Return mono 22.05 kHz PCM16 WAV bytes for whitelisted studio demos."""
+    import numpy as np
+    from src.analysis import load_audio
+    from src.math_track_engine import Project, demo_math_remix, demo_sinc_drop, render
+
+    sr = 22050
+    y = None
+    if clip_id == "retro_funk":
+        p = Project(bpm=124.0, duration=8.0, sr=sr, seed=7)
+        p.add("kick", "0.8*exp(-12*u)*sin(2*pi*(50*beat*u + 110*beat/28*(1-exp(-28*u))))", [36, 36, 36, 36])
+        p.add("funk_bass", "0.6*exp(-4.5*u)*tanh(2.5*(sin(ph)+0.5*sin(2*ph)))", [36, None, 39, 41, 43, None, 41, 39])
+        p.add("retro_arp", "0.35*exp(-7*u)*tanh(4.0*sin(ph))", [60, 64, 67, 72, 67, 64, 60, 67])
+        p.add("hats", "0.18*rnd*exp(-26*u)", [None, 72, None, 72, None, 72, None, 76])
+        y, _ = render(p)
+    elif clip_id == "edm_remix":
+        p = demo_math_remix()
+        p.sr = sr
+        p.duration = 8.0
+        y, _ = render(p)
+    elif clip_id == "sinc_drop":
+        p = demo_sinc_drop()
+        p.sr = sr
+        p.duration = 8.0
+        y, _ = render(p)
+    else:
+        file_map = {
+            "metre_lost": ROOT_DIR / "Metre - Lost.mp3",
+            "mona_lisa": ROOT_DIR / "01 - j-hope - MONA LISA.flac",
+            "stem_vocals": ROOT_DIR / "data" / "output" / "_fixtures" / "stem_vocals.wav",
+        }
+        path = file_map.get(clip_id)
+        if path is not None and path.is_file():
+            y, _ = load_audio(str(path), target_sr=sr)
+            y = y[: sr * 12]
+    if y is None or len(y) == 0:
+        return None
+    pk = float(np.max(np.abs(y)))
+    if pk > 0.95:
+        y = y * (0.92 / pk)
+    pcm = (np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -156,20 +313,59 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _bytes(self, code: int, data: bytes, ctype: str) -> None:
+        self.send_response(code)
+        self._cors()
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_OPTIONS(self) -> None:  # noqa: N802 - http.server naming
         self.send_response(204)
         self._cors()
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
-        if urlparse(self.path).path == "/api/health":
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path in ("/", "/studio.html"):
+            studio = SITE_DIR / "studio.html"
+            if studio.is_file():
+                self._bytes(200, studio.read_bytes(), "text/html; charset=utf-8")
+                return
+        if path in ("/beat", "/beat.html"):
+            page = SITE_DIR / "beat.html"
+            if page.is_file():
+                self._bytes(200, page.read_bytes(), "text/html; charset=utf-8")
+                return
+        if path.startswith("/site/"):
+            rel = path[len("/site/"):] or "index.html"
+            target = (SITE_DIR / rel).resolve()
+            if target.is_relative_to(SITE_DIR.resolve()) and target.is_file():
+                ctype, _ = mimetypes.guess_type(str(target))
+                self._bytes(200, target.read_bytes(), ctype or "application/octet-stream")
+                return
+        if path == "/api/health":
             self._json(200, {"ok": True, "engine": "m2m-res"})
+            return
+        if path == "/api/presets":
+            self._json(200, public_registry())
+            return
+        if path == "/api/demo-clip":
+            q = parse_qs(parsed.query)
+            clip_id = str((q.get("id") or ["retro_funk"])[-1])
+            wav_data = _demo_clip_wav(clip_id)
+            if wav_data is not None:
+                self._bytes(200, wav_data, "audio/wav")
+                return
+            self._json(404, {"ok": False, "error": f"unknown demo clip {clip_id!r}"})
             return
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        if parsed.path != "/api/recreate":
+        if parsed.path not in ("/api/recreate", "/api/graphs", "/api/beat"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         try:
@@ -180,8 +376,9 @@ class _Handler(BaseHTTPRequestHandler):
         if length <= 0:
             self._json(400, {"ok": False, "error": "empty body - POST the WAV bytes"})
             return
-        if length > MAX_BODY_BYTES:
-            self._json(413, {"ok": False, "error": "body too large (max 40 MB)"})
+        limit = MAX_BEAT_BYTES if parsed.path == "/api/beat" else MAX_BODY_BYTES
+        if length > limit:
+            self._json(413, {"ok": False, "error": f"body too large (max {limit >> 20} MB)"})
             return
         body = self.rfile.read(length)
         if len(body) < 44 or body[:4] != b"RIFF" or body[8:12] != b"WAVE":
@@ -199,7 +396,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         try:
             query = parse_qs(parsed.query)
-            result = recreate(body, query)
+            if parsed.path == "/api/beat":
+                result = beat_equations(body, query)
+            elif parsed.path == "/api/graphs":
+                result = graphs_for_audio(body, query)
+            else:
+                result = recreate(body, query)
             self._json(200, result)
         except ValueError as exc:
             self._json(400, {"ok": False, "error": f"bad request: {exc}"})
@@ -215,8 +417,12 @@ class _Handler(BaseHTTPRequestHandler):
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     """Run the API server until Ctrl-C. One job at a time, localhost by default."""
     httpd = ThreadingHTTPServer((host, port), _Handler)
-    print(f"[res-server] M2M RES engine API on http://{host}:{port}")
+    print(f"[res-server] M2M Studio & RES API on http://{host}:{port}")
+    print("[res-server]   web ui   : http://%s:%d/" % (host, port))
+    print("[res-server]   beats    : http://%s:%d/beat  (a song as equations, and the player)" % (host, port))
     print("[res-server]   health   : curl http://%s:%d/api/health" % (host, port))
+    print("[res-server]   graphs   : curl -X POST --data-binary @clip.wav "
+          "'http://%s:%d/api/graphs?name=clip.wav&genre=auto'" % (host, port))
     print("[res-server]   recreate : curl -X POST --data-binary @clip.wav "
           "'http://%s:%d/api/recreate?name=clip.wav&iterations=6'" % (host, port))
     print("[res-server]   (one job at a time; Ctrl-C to stop)")

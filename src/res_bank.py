@@ -48,6 +48,16 @@ _E_REL_MARGIN = 1e-6  # relative residual-energy improvement to accept
 # waveform error, so switching it on changes what the bank optimises
 # and the published numbers have to be re-measured before it ships.
 _EXCITER_ENABLED = os.environ.get("M2M_EXCITER", "0") == "1"
+# F8: smooth overlapping ERB/Bark noise with short-time envelopes. Flag-gated
+# so the committed scoreboard physics (which predates this recipe) are not
+# moved; the Practical/Research song-graph modes switch it on explicitly.
+def _exciter_enabled() -> bool:
+    """Resolve M2M_EXCITER at call time so modes can toggle percussive exciters."""
+    return _EXCITER_ENABLED or os.environ.get("M2M_EXCITER", "0") == "1"
+
+
+def _erb_noise_enabled() -> bool:
+    return os.environ.get("M2M_ERB_NOISE", "0") == "1"
 
 _NOISE_K = 4.0  # overfit guard: expected drop from p random params ~ p*sigma^2
 
@@ -476,6 +486,23 @@ class _Variant:
         }
 
 
+def _masked_env(
+    t: np.ndarray,
+    t0: float,
+    decay: float,
+    support_start: float,
+    support_end: float,
+    stft_half_window_s: float,
+    unit_step: bool = False,
+) -> np.ndarray:
+    """Envelope * support mask, independent of carrier frequency."""
+    env = np.exp(-decay * np.maximum(t - t0, 0.0))
+    if unit_step:
+        env = np.where(t >= t0, env, 0.0)
+    mask = _support_mask(t, support_start, support_end, decay, 1.0, stft_half_window_s)
+    return env * mask
+
+
 def _fit_candidate(
     target: np.ndarray,
     t: np.ndarray,
@@ -501,22 +528,33 @@ def _fit_candidate(
     """
     partials: List[Dict[str, Any]] = []
     nyq = 0.98 * sr / 2.0
+    sup_start = max(sec_start, t0)
+    # Envelope * support mask depends ONLY on (t0, decay), not harmonic index m;
+    # precomputing it once per decay cuts array allocations inside Class B by ~14x.
+    env_by_lam = {
+        float(lam): _masked_env(t, t0, float(lam), sup_start, sec_end, stft_half_window_s)
+        for lam in decay_grid
+    }
+    target_e = float(np.dot(target, target))
+    two_pi = 2.0 * np.pi
     for m in range(1, m_cap + 1):
         f = freq_m(f0, B, m)
         if f >= nyq:
             break
         best: Optional[Tuple[float, float, float, float]] = None
+        ang = two_pi * f * t_fit
+        cos_ang = np.cos(ang)
+        sin_ang = np.sin(ang)
         for lam in decay_grid:
-            c, s = _masked_proj_basis(
-                t, t_fit, t0, f, float(lam), max(sec_start, t0), sec_end,
-                stft_half_window_s,
-            )
-            base = float(np.sum(np.square(c)) + np.sum(np.square(s)))
+            em = env_by_lam[float(lam)]
+            c = em * cos_ang
+            s = em * sin_ang
+            base = float(np.dot(c, c) + np.dot(s, s))
             if base <= 1e-18:
                 continue
             cc = float(np.dot(c, target)) / base
             ss = float(np.dot(s, target)) / base
-            err = float(np.sum((target - (cc * c + ss * s)) ** 2))
+            err = max(0.0, target_e - (cc * cc + ss * ss) * base)
             if best is None or err < best[0]:
                 best = (err, float(lam), cc, ss)
         if best is None:
@@ -529,14 +567,14 @@ def _fit_candidate(
                 _variant_partial(a, lam_best, t0, f, ph, f0, m, sec_start, sec_end)
             )
     if not partials:
-        return _Variant([], float(np.sum(target ** 2)), 0, B, f0, t0)
+        return _Variant([], target_e, 0, B, f0, t0)
     a_max = max(float(p["amplitude"]) for p in partials)
     keep = [
         p for p in partials
         if float(p["amplitude"]) >= max(1e-4, 0.02 * a_max)
     ]
     if not keep:
-        return _Variant([], float(np.sum(target ** 2)), 0, B, f0, t0)
+        return _Variant([], target_e, 0, B, f0, t0)
     param_count = 2 + 3 * len(keep)  # f0, B + per-harmonic (a, ph, lam)
     sig = _variant_render(keep, t, t_fit, sec_start, sec_end, stft_half_window_s)
     err = float(np.sum((target - sig) ** 2))
@@ -628,12 +666,15 @@ def harmonic_string_hypothesis(
     stft_half_window_s: float,
     f0: float,
     lam_hint: float = 1.0,
+    onset_align: bool = False,
 ) -> _Variant:
     """Best class-B note candidate for ``target`` at fundamental ``f0``.
 
     Searches the small grids (B, note-onset t0, shared-decay scalings),
     consolidates per harmonic, then tries the Valette-Cuesta damping lock.
-    ``target`` is the section residual the note must explain.
+    ``target`` is the section residual the note must explain. With
+    ``onset_align=True``, adds spectral-flux onset peaks so notes starting at
+    arbitrary beats align at their true attack rather than only 0%/50%.
     """
     n = target.size
     t = (np.arange(n, dtype=np.float64) + start_sample) / sr
@@ -645,8 +686,15 @@ def harmonic_string_hypothesis(
     lam0 = float(lam_hint) if lam_hint > 0.0 else 1.0
     decay_grid = tuple(sorted({0.0, 0.5 * lam0, lam0, 2.0 * lam0}))
     t_mid = sec_start + 0.5 * (sec_end - sec_start)
+    t0_cands: List[float] = [sec_start, t_mid]
+    if onset_align:
+        for h in detect_hits(target, sr, start_sample, k=2):
+            ht = float(h) / sr
+            if sec_start + 0.03 <= ht <= sec_end - 0.08:
+                if all(abs(ht - c) > 0.04 for c in t0_cands):
+                    t0_cands.append(ht)
     best: Optional[_Variant] = None
-    for t0 in (sec_start, t_mid):
+    for t0 in t0_cands:
         for b in (0.0, 1e-4, 1e-3):
             vari = _fit_candidate(
                 target, t, t_fit, f0, b, t0, m_cap, sec_start, sec_end,
@@ -797,9 +845,19 @@ def percussive_bundle(
     if not peaks:
         return _Variant([], float(np.sum(target ** 2)), 0, 0.0, 0.0, hit)
     peaks.sort(key=lambda p: -p[1])
+    df_bin = float(bins[1] - bins[0]) if bins.size > 1 else 1.0
     band_freqs: List[float] = []
     for i, _ in peaks:
+        # F7: QIFFT parabolic log-magnitude interpolation beats ~16 Hz bin quantization
         f = float(bins[i])
+        if 0 < i < mw.size - 1:
+            lm = float(np.log(mw[i - 1] + 1e-12))
+            l0 = float(np.log(mw[i] + 1e-12))
+            lp = float(np.log(mw[i + 1] + 1e-12))
+            denom = lm - 2.0 * l0 + lp
+            if abs(denom) > 1e-12:
+                delta = float(np.clip(0.5 * (lm - lp) / denom, -0.5, 0.5))
+                f = float(bins[i]) + delta * df_bin
         if any(abs(f - g) < 30.0 for g in band_freqs):
             continue
         band_freqs.append(f)
@@ -886,7 +944,7 @@ def percussive_bundle(
     # and the flag keeps it off by default so the published numbers do
     # not move until the referee can see it.
     burst = None
-    if _EXCITER_ENABLED:
+    if _exciter_enabled():
         try:
             bc, bm = broadband_envelope(mw, bins, band_lo=band_lo)
             burst = resonant_burst_hypothesis(
@@ -921,6 +979,49 @@ def percussive_bundle(
     return _Variant(keep, err, params, 0.0, 0.0, hit_t)
 
 
+def _erb_band_envelopes(
+    shaped: np.ndarray, residual: np.ndarray, sr: int, n_bands: int,
+):
+    """Measure short-time ERB-band envelopes of ``residual`` and apply them to
+    a seeded, band-shaped noise stream (Goodwin 1996 / NoiseBandNet 2024).
+
+    Returns ``(shaped_with_envelopes, edges, times, rows)``. The renderer's
+    ``band_traj`` contract consumes exactly these edges/times/rows, so the
+    analyser and renderer stay in lockstep. Envelopes are mean-normalised per
+    band; the partial's scalar ``amplitude`` carries the overall level.
+    """
+    n = shaped.size
+    f, times, Z = scipy.signal.stft(
+        residual, sr, nperseg=min(512, max(64, 1 << (n - 1).bit_length())),
+        noverlap=min(384, max(32, 3 * min(512, n) // 4)),
+    )
+    mag = np.abs(Z)
+    edges = np.geomspace(50.0, 0.95 * sr / 2.0, n_bands + 1)
+    rows: list = []
+    for i in range(n_bands):
+        sel = (f >= edges[i]) & (f < edges[i + 1])
+        if sel.any():
+            env = np.sqrt(np.mean(mag[sel] ** 2, axis=0))
+        else:
+            env = np.zeros(len(times))
+        mean = float(np.mean(env))
+        rows.append((env / mean) if mean > 1e-12 else np.zeros_like(env))
+    rows_arr = np.asarray(rows, dtype=np.float64)
+    grid = np.arange(n, dtype=np.float64) / sr
+    freq_bins = np.fft.rfftfreq(n, 1.0 / sr)
+    shaped_spec = np.fft.rfft(shaped)
+    out = np.zeros(n, dtype=np.float64)
+    for i in range(n_bands):
+        mask = (freq_bins >= edges[i]) & (freq_bins < edges[i + 1])
+        if not mask.any():
+            continue
+        band = np.fft.irfft(shaped_spec * mask, n=n)
+        env = np.interp(grid, times, rows_arr[i], left=rows_arr[i][0],
+                        right=rows_arr[i][-1])
+        out += band * np.maximum(env, 0.0)
+    return out, edges, times, rows_arr
+
+
 def filtered_noise_hypothesis(
     residual: np.ndarray,
     sr: int,
@@ -928,8 +1029,20 @@ def filtered_noise_hypothesis(
     stft_half_window_s: float = 0.0,
     seed: int = 42,
     n_bands: int = 16,
+    use_band_envelopes: bool = False,
+    energy_match: bool = False,
 ) -> _Variant:
-    """Class C++: stochastic noise channel shaped by residual spectral envelope."""
+    """Class C++: stochastic noise channel shaped by residual spectral envelope.
+
+    ``use_band_envelopes`` adds the F8 short-time ERB-band envelopes measured
+    from the residual STFT (Goodwin 1996 / NoiseBandNet-style smooth overlap),
+    replacing a stationary hiss with bursts that follow the source's own
+    dynamics. ``energy_match`` sets the seeded stream's gain by RMS parity
+    with the residual instead of a time-domain dot product: random-phase noise
+    cannot correlate sample-by-sample with real noise, so the projection gain
+    is ~0 and a stochastic class judged on waveform energy can never enter
+    the model. With energy matching the referee's spectral lane judges it.
+    """
     n = residual.size
     t0 = float(start_sample) / sr
     e_res = float(np.sum(residual ** 2))
@@ -966,17 +1079,29 @@ def filtered_noise_hypothesis(
     else:
         normed_shaped = shaped
 
-    # 3. Least squares fit gain to residual
-    denom = float(np.dot(normed_shaped, normed_shaped))
-    if denom > 1e-12:
-        gain = float(np.clip(np.dot(residual, normed_shaped) / denom, 0.0, 5.0))
+    # 3. Fit the gain. Random-phase noise has ~zero waveform projection onto
+    # real noise, so the classic LS gain collapses to zero: match RMS instead
+    # when the spectral-lane recipe is in use.
+    shaped_signal = normed_shaped
+    edges = times = rows = None
+    if use_band_envelopes:
+        shaped_signal, edges, times, rows = _erb_band_envelopes(
+            normed_shaped, residual, sr, n_bands
+        )
+    denom = float(np.dot(shaped_signal, shaped_signal))
+    if energy_match:
+        rms_res = float(np.sqrt(np.mean(residual ** 2)))
+        rms_sig = float(np.sqrt(np.mean(shaped_signal ** 2)))
+        gain = float(np.clip(rms_res / max(rms_sig, 1e-12), 0.0, 5.0))
+    elif denom > 1e-12:
+        gain = float(np.clip(np.dot(residual, shaped_signal) / denom, 0.0, 5.0))
     else:
         gain = 0.0
 
-    cand_signal = gain * normed_shaped
+    cand_signal = gain * shaped_signal
     cand_err = float(np.sum((residual - cand_signal) ** 2))
 
-    if gain <= 1e-6 or cand_err >= e_res:
+    if gain <= 1e-6 or (not energy_match and cand_err >= e_res):
         return _Variant([], e_res, 0, 0.0, 0.0, t0)
 
     p = {
@@ -992,7 +1117,15 @@ def filtered_noise_hypothesis(
         "start_time": round(t0, 6),
         "end_time": round(t0 + float(n) / sr, 6),
     }
-    return _Variant([p], cand_err, 2 + n_bands, 0.0, 0.0, t0)
+    param_count = 2 + n_bands
+    if use_band_envelopes and edges is not None:
+        p["band_edges"] = [round(float(e), 3) for e in edges]
+        p["band_traj"] = {
+            "t": [round(float(v), 6) for v in times],
+            "a": [[round(float(v), 6) for v in row] for row in rows],
+        }
+        param_count += int(np.asarray(rows).size)
+    return _Variant([p], cand_err, param_count, 0.0, 0.0, t0)
 
 
 def hf_log_spectral_distance(
@@ -1217,14 +1350,18 @@ def _dedupe(hyp_partials: List[Dict[str, Any]],
 
     Neighbors with active support already describe their band; duplicates are
     the near-collinear columns that made earlier coordinate updates unstable.
+    Broadband noise partials (e.g. exciter filtered_noise / lpc_noise) have no
+    single modal carrier frequency and are always kept.
     """
-    return [
-        p for p in hyp_partials
-        if min(
-            (abs(float(p["frequency"]) - fa) for fa in active_freqs),
-            default=1e9,
-        ) > 1.5
-    ]
+    out: List[Dict[str, Any]] = []
+    for p in hyp_partials:
+        freq = p.get("frequency")
+        if freq is None or p.get("model") in ("filtered_noise", "lpc_noise"):
+            out.append(p)
+            continue
+        if min((abs(float(freq) - fa) for fa in active_freqs), default=1e9) > 1.5:
+            out.append(p)
+    return out
 
 
 
@@ -1319,11 +1456,36 @@ Acceptance is instead judged primarily in the magnitude domain: overall
         return out
 
     best = None
-    for g in (gain_ladder or (0.15, 0.25, 0.4, 0.6, 1.0)):
+    # The F8 ERB noise recipe is the interactive path: a 3-point ladder keeps
+    # the acceptance search cheap while still spanning the useful gain range.
+    ladder = gain_ladder or (
+        (0.25, 0.5, 1.0) if _erb_noise_enabled()
+        else (0.15, 0.25, 0.4, 0.6, 1.0)
+    )
+    # Optimization: stochastic models (filtered_noise / lpc_noise) with zero decay
+    # or unit_step scale strictly linearly with amplitude (verified against
+    # sanitize_partial & _support_mask). Pre-rendering once at unit gain cuts
+    # noise-ladder FFTs by 3x-5x when all trials share a scaling law.
+    can_scale_linearly = all(
+        p.get("model") in ("filtered_noise", "lpc_noise")
+        for p in fresh
+    ) and (relative or len(fresh) == 1)
+    unit_sig: Optional[np.ndarray] = None
+    if can_scale_linearly:
         partials[:] = keep
-        trial = _scaled(fresh, g)
-        partials.extend(trial)
-        cand = render_state()
+        unit_trials = _scaled(fresh, 1.0)
+        partials.extend(unit_trials)
+        unit_sig = render_state() - render_prev
+
+    for g in ladder:
+        if unit_sig is not None:
+            mult = float(g) if relative else (float(g) / max(float(fresh[0].get("amplitude", 1.0) or 1.0), 1e-12))
+            cand = render_prev + mult * unit_sig
+        else:
+            partials[:] = keep
+            trial = _scaled(fresh, g)
+            partials.extend(trial)
+            cand = render_state()
         lsd_c = compute_error_metrics(y_sec, cand, sr)["log_spectral_distance_db"]
         hf_c = hf_log_spectral_distance(y_sec, cand, sr)
         if lsd_c < lsd_before - 1e-9 and hf_c < hf_before - 1e-9:
@@ -1430,13 +1592,26 @@ def tournament_section(
     if n < 256 or not partials:
         return records
 
+    # Cache per-partial renders across hypothesis evaluations so state() only
+    # renders newly proposed partials rather than re-synthesizing every active
+    # tonal & 16-band noise partial on all ~65 hypothesis probes.
+    _state_cache: Dict[int, Tuple[float, np.ndarray]] = {}
+
     def state() -> np.ndarray:
         r = np.zeros(n)
         for q in partials:
-            r += _render_partial(
-                q, n, sr, start_sample=start_sample,
-                stft_half_window_s=stft_half_window_s,
-            )
+            qid = id(q)
+            amp_q = float(q.get("amplitude", 0.0) or 0.0)
+            cached = _state_cache.get(qid)
+            if cached is None or cached[0] != amp_q:
+                sig_q = _render_partial(
+                    q, n, sr, start_sample=start_sample,
+                    stft_half_window_s=stft_half_window_s,
+                )
+                _state_cache[qid] = (amp_q, sig_q)
+            else:
+                sig_q = cached[1]
+            r += sig_q
         return r
 
     e_y = float(np.sum(y_sec ** 2))
@@ -1479,7 +1654,8 @@ def tournament_section(
     for f0 in f0s:
         before = cur_err
         vari = harmonic_string_hypothesis(
-            resid, sr, start_sample, stft_half_window_s, f0, lam_hint=lam0_hint
+            resid, sr, start_sample, stft_half_window_s, f0, lam_hint=lam0_hint,
+            onset_align=bool(enable_spectral_lane or _erb_noise_enabled()),
         )
         fresh = _dedupe(vari.partials, active_freqs)
         if not fresh:
@@ -1539,7 +1715,11 @@ def tournament_section(
         resid = y_sec - state()
         cur_err = float(np.sum(resid ** 2))
         cur_corr = _corr(y_sec, y_sec - resid)
-        vari_noise = filtered_noise_hypothesis(resid, sr, start_sample, stft_half_window_s)
+        vari_noise = filtered_noise_hypothesis(
+            resid, sr, start_sample, stft_half_window_s,
+            use_band_envelopes=_erb_noise_enabled(),
+            energy_match=_erb_noise_enabled(),
+        )
         if vari_noise.partials:
             before = cur_err
             fresh = vari_noise.partials
@@ -1547,7 +1727,7 @@ def tournament_section(
                 y_sec, partials, fresh, vari_noise.param_count, vari_noise.err,
                 e_y, cur_err, cur_corr, state, sr=sr,
             )
-            if not ok and _EXCITER_ENABLED and any(
+            if not ok and (_exciter_enabled() or enable_spectral_lane) and any(
                 p.get("model") in ("filtered_noise", "lpc_noise") for p in fresh
             ):
                 # A candidate that carries a stochastic component cannot be
@@ -1556,12 +1736,12 @@ def tournament_section(
                 # spectral error, and waveform correlation demands sample-exact
                 # alignment that random-phase noise can never achieve against
                 # real noise. The noise classes already have the spectral lane
-                # for exactly this; without it the exciter can never be
-                # accepted, however right it is.
+                # for exactly this; without it stochastic layers cannot be
+                # accepted, however right they are.
                 ok, err_after, corr_after = _accept_spectral(
                     y_sec, partials, fresh, cur_err, cur_corr, state, sr=sr,
-                    gain_ladder=None, corr_floor=0.0,
-                    corr_floor_mode="relative", corr_max_drop=0.05,
+                    gain_ladder=None, corr_floor=corr_floor,
+                    corr_floor_mode=corr_floor_mode, corr_max_drop=corr_max_drop,
                     relative=True,
                 )
             if ok:

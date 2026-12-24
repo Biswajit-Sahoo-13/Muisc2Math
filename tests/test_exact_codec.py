@@ -12,7 +12,11 @@ import json
 import numpy as np
 import pytest
 
-from src.exact_codec import encode_exact_residual, exact_reconstruct
+from src.exact_codec import (
+    ExactReconstructionError,
+    encode_exact_residual,
+    exact_reconstruct,
+)
 from src.fidelity import compute_fidelity
 
 SR = 22050
@@ -93,3 +97,57 @@ def test_exact_roundtrip_converges_to_the_source() -> None:
     err2 = float(np.max(np.abs(y[: len(back2)] - back2)))
     assert err2 <= err1 + 1e-12
     assert err2 <= 1e-8
+
+
+# ---- D14: the exact mode is exact ------------------------------------------
+# Measured on the 15 s MONA LISA run: the residual peaked at 1.80 of full
+# scale, the codec scaled it to its own peak instead of to the source's
+# 16-bit grid, and 147,436 of 330,750 samples (44.6%) came back up to 2 LSB
+# wrong - while the README called the mode lossless.
+
+def _pcm(bits: int, n: int = SR) -> np.ndarray:
+    """A loud signal sitting exactly on a PCM grid, like any decoded file."""
+    full = 2 ** (bits - 1)
+    rng = np.random.default_rng(3)
+    x = 0.7 * np.sin(2 * np.pi * 90.0 * np.arange(n) / SR) + 0.2 * rng.standard_normal(n)
+    return np.clip(np.round(x * full), -full, full - 1) / full
+
+
+@pytest.mark.parametrize("bits", [16, 24])
+def test_pcm_source_comes_back_bit_for_bit(bits: int) -> None:
+    y = _pcm(bits)
+    recon = -0.9 * np.sin(2 * np.pi * 90.0 * np.arange(y.size) / SR)
+    payload = encode_exact_residual(y, recon, SR, bits=bits)
+    assert payload["residual_peak"] > 1.0, "the case that used to fail"
+    assert payload["lossless"] is True
+    assert payload["quantization_error_max"] == 0.0
+    assert np.array_equal(exact_reconstruct(recon, payload), y)
+
+
+def test_full_scale_opposite_polarity_still_fits() -> None:
+    """The worst residual needs 17 bits; it must not clip."""
+    y = np.tile([32767 / 32768, -1.0], 2000)
+    payload = encode_exact_residual(y, -y, SR)
+    assert np.array_equal(exact_reconstruct(-y, payload), y)
+
+
+def test_sixteen_bit_source_is_exact_even_when_asked_for_24_bits() -> None:
+    y = _pcm(16)
+    payload = encode_exact_residual(y, 0.5 * y, SR, bits=24)
+    assert payload["lossless"] is True
+    assert np.array_equal(exact_reconstruct(0.5 * y, payload), y)
+
+
+def test_a_different_render_is_refused_not_silently_wrong() -> None:
+    """Equations rendered by another engine version give another waveform;
+    adding this residual to it would be noise presented as the original."""
+    y = _pcm(16)
+    recon = 0.5 * y
+    payload = encode_exact_residual(y, recon, SR)
+    with pytest.raises(ExactReconstructionError):
+        exact_reconstruct(recon + 0.01, payload)
+
+
+def test_eight_bits_is_labelled_lossy() -> None:
+    y = _pcm(16)
+    assert encode_exact_residual(y, 0.5 * y, SR, bits=8)["lossless"] is False

@@ -38,7 +38,6 @@ from __future__ import annotations
 import tempfile
 
 import numpy as np
-import pytest
 
 from src.res_evidence import _rephase_to_section, build_evidence
 from src.res_loop import render_ledger
@@ -131,11 +130,6 @@ def test_frequency_median_filter_preserves_vibrato_excursion() -> None:
 # D10 - upper harmonics shatter into stationary-phase caustics
 # ----------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason=(
-    "D10: the 8-harmonic vibrato tone yields 161 partials, 143 of them "
-    "within 25 Hz of no harmonic, with the harmonics above the 4th absent. "
-    "Needs a main-lobe-safe estimator plus a parameter-overfit guard."
-))
 def test_vibrato_harmonics_survive_without_caustic_fragmentation() -> None:
     vib = _vibrato_signal()
     res = sinusoidal_reconstruction(

@@ -1,0 +1,98 @@
+{
+ "Lost.best": {
+  "bytes": 5817694,
+  "seconds": 469.19,
+  "bits_per_second": 99197,
+  "waves": 10244320,
+  "waveform_match_pct": 99.5,
+  "volume": 1.0,
+  "quality": "best",
+  "source": {
+   "name": "Metre - Lost.mp3",
+   "bytes": 18771533,
+   "sha256": "1d3ee480a5430d8a4ba13f858891c8a1beb56bfeb865a83813c01e92ab4fe2f0",
+   "start_s": 0.0,
+   "duration_s": null
+  }
+ },
+ "Lost.good": {
+  "bytes": 3200155,
+  "seconds": 469.19,
+  "bits_per_second": 54565,
+  "waves": 5076090,
+  "waveform_match_pct": 98.4,
+  "volume": 1.0,
+  "quality": "good",
+  "source": {
+   "name": "Metre - Lost.mp3",
+   "bytes": 18771533,
+   "sha256": "1d3ee480a5430d8a4ba13f858891c8a1beb56bfeb865a83813c01e92ab4fe2f0",
+   "start_s": 0.0,
+   "duration_s": null
+  }
+ },
+ "MONA LISA.best": {
+  "bytes": 2087328,
+  "seconds": 137.19,
+  "bits_per_second": 121717,
+  "waves": 3728509,
+  "waveform_match_pct": 99.1,
+  "volume": 0.84,
+  "quality": "best",
+  "source": {
+   "name": "01 - j-hope - MONA LISA.flac",
+   "bytes": 16443224,
+   "sha256": "421a18d2f8c3d374b77037f6949c411d2cbb8ef7f22b4e748844af7d7230af4a",
+   "start_s": 0.0,
+   "duration_s": null
+  }
+ },
+ "MONA LISA.good": {
+  "bytes": 1108657,
+  "seconds": 137.19,
+  "bits_per_second": 64649,
+  "waves": 1820236,
+  "waveform_match_pct": 96.9,
+  "volume": 0.697,
+  "quality": "good",
+  "source": {
+   "name": "01 - j-hope - MONA LISA.flac",
+   "bytes": 16443224,
+   "sha256": "421a18d2f8c3d374b77037f6949c411d2cbb8ef7f22b4e748844af7d7230af4a",
+   "start_s": 0.0,
+   "duration_s": null
+  }
+ },
+ "Reel.best": {
+  "bytes": 156651,
+  "seconds": 15.23,
+  "bits_per_second": 82307,
+  "waves": 300307,
+  "waveform_match_pct": 99.3,
+  "volume": 1.0,
+  "quality": "best",
+  "source": {
+   "name": "Video-23514.mp4",
+   "bytes": 3985674,
+   "sha256": "baee065d3433014c006122972ae8c3d325a9c88dd32fdeef6db96ca2588d5c94",
+   "start_s": 20.0,
+   "duration_s": null
+  }
+ },
+ "Reel.good": {
+  "bytes": 77851,
+  "seconds": 15.23,
+  "bits_per_second": 40904,
+  "waves": 135963,
+  "waveform_match_pct": 97.7,
+  "volume": 1.0,
+  "quality": "good",
+  "source": {
+   "name": "Video-23514.mp4",
+   "bytes": 3985674,
+   "sha256": "baee065d3433014c006122972ae8c3d325a9c88dd32fdeef6db96ca2588d5c94",
+   "start_s": 20.0,
+   "duration_s": null
+  }
+ }
+}

@@ -82,6 +82,34 @@ FORMULA_BANK: Dict[str, Dict[str, Any]] = {
             np.cos(np.pi * f0 * t) / (np.sin(np.pi * f0 * t) + 1e-9)
         ),
     },
+    "retro_pulse_pwm": {
+        "latex": "A * e^(-lambda * t) * tanh(4 * (sin(2*pi * f0 * t) - (d - 0.5)))",
+        "description": "Retro Pulse / PWM Lead & Chiptune Bass",
+        "bounds": (0.15, 0.85),
+        "default_p": 0.35,
+        "func": lambda t, f0, A, lam, p1: A * np.exp(-lam * t) * np.tanh(
+            4.0 * (np.sin(2.0 * np.pi * f0 * t) - (np.clip(p1, 0.15, 0.85) - 0.5))
+        ),
+    },
+    "supersaw_reese": {
+        "latex": "0.5 * A * e^(-lambda * t) * (tanh(2.5*sin(2*pi*f0*t)) + tanh(2.5*sin(2*pi*f0*(1+0.004*d)*t)))",
+        "description": "Detuned Supersaw / Funk & EDM Reese Bass",
+        "bounds": (0.5, 4.0),
+        "default_p": 1.5,
+        "func": lambda t, f0, A, lam, p1: 0.5 * A * np.exp(-lam * t) * (
+            np.tanh(2.5 * np.sin(2.0 * np.pi * f0 * t))
+            + np.tanh(2.5 * np.sin(2.0 * np.pi * f0 * (1.0 + 0.004 * max(0.1, p1)) * t))
+        ),
+    },
+    "edm_pitch_kick": {
+        "latex": "A * e^(-lambda * t) * sin(2*pi * f0 * t + I * (1 - e^(-28 * t)))",
+        "description": "EDM Pitch-Drop Kick / 808 Sub Sweep",
+        "bounds": (0.5, 6.0),
+        "default_p": 2.5,
+        "func": lambda t, f0, A, lam, p1: A * np.exp(-lam * t) * np.sin(
+            2.0 * np.pi * f0 * t + (max(0.1, p1) * 4.0) * (1.0 - np.exp(-28.0 * t))
+        ),
+    },
 }
 
 # Provide rich_sawtooth_arctan alias
@@ -264,7 +292,7 @@ def build_equation_string(
 
     if kind == "soft_square_tanh":
         k = max(0.4, p1 * 3.0)
-        return f"{prefix}{_fmt(A)}*{env}*tanh({_fmt(k)}*{base})"
+        return f"{prefix}{_fmt(A)}*{env}*tanh({_fmt(k)}*sin({base}))"
 
     if kind == "fm_synthesis_bell":
         mod_index = p1 * 2.5
@@ -298,6 +326,27 @@ def build_equation_string(
             f"{prefix}(2*{_fmt(A)}/pi)*{env}"
             f"*arctan(cos({saw_arg})/(sin({saw_arg}) + 1e-9))"
         )
+
+    if kind == "retro_pulse_pwm":
+        bias = float(np.clip(p1, 0.15, 0.85)) - 0.5
+        return f"{prefix}{_fmt(A)}*{env}*tanh(4.0*(sin({base}) - {_fmt(bias)}))"
+
+    if kind == "supersaw_reese":
+        det = 1.0 + 0.004 * max(0.1, p1)
+        alt_base = f"{_fmt(det)}*ph" if use_phase else f"2*pi*{_fmt(f0 * det)}*t"
+        return (
+            f"{prefix}0.5*{_fmt(A)}*{env}"
+            f"*(tanh(2.5*sin({base})) + tanh(2.5*sin({alt_base})))"
+        )
+
+    if kind == "edm_pitch_kick":
+        sweep = max(0.1, p1) * 4.0
+        sweep_env = (
+            "(1 - exp(-28*u*beat))"
+            if include_gate
+            else "(1 - exp(-28*t))"
+        )
+        return f"{prefix}{_fmt(A)}*{env}*sin({base} + {_fmt(sweep)}*{sweep_env})"
 
     return f"{prefix}{_fmt(A)}*{env}*sin({base})"
 

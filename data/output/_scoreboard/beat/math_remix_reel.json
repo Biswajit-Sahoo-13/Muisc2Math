@@ -1,0 +1,25 @@
+{
+  "hits_original": 54,
+  "hits_recreated": 39,
+  "hits_kept_pct": 68.5,
+  "hits_true_pct": 94.9,
+  "held_bass_in_tune_pct": 99.3,
+  "held_bass_cents_off": 10.5,
+  "bass_waveform_corr": 0.95,
+  "loudness_curve_corr": 0.953,
+  "drop_original_s": 7.82,
+  "drop_recreated_s": 7.82,
+  "drop_error_ms": 0,
+  "bytes": 2671,
+  "seconds": 15.23,
+  "bits_per_second": 1403,
+  "bpm": 130.0,
+  "quality": "normal",
+  "source": {
+    "name": "Video-23514.mp4",
+    "bytes": 3985674,
+    "sha256": "baee065d3433014c006122972ae8c3d325a9c88dd32fdeef6db96ca2588d5c94",
+    "start_s": 20.0,
+    "duration_s": null
+  }
+}
