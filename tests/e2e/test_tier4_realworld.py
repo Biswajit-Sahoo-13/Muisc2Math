@@ -22,21 +22,27 @@ METRE_LOST_MP3 = REPO_ROOT / "Metre - Lost.mp3"
 FIXTURES_DIR = REPO_ROOT / "data" / "output" / "_fixtures"
 
 
+def _need(song: Path) -> None:
+    """The songs are commercial music and not in the repository."""
+    if not song.is_file():
+        pytest.skip(f"{song.name} is not on this computer")
+
+
 @pytest.fixture(scope="module")
 def mona_lisa_practical():
-    assert MONA_LISA_FLAC.is_file()
+    _need(MONA_LISA_FLAC)
     return extract_song_graphs(MONA_LISA_FLAC, max_duration=8.0, name="mona_lisa.flac", mode="practical")
 
 
 @pytest.fixture(scope="module")
 def mona_lisa_research():
-    assert MONA_LISA_FLAC.is_file()
+    _need(MONA_LISA_FLAC)
     return extract_song_graphs(MONA_LISA_FLAC, max_duration=8.0, name="mona_lisa.flac", mode="research")
 
 
 @pytest.fixture(scope="module")
 def metre_lost_runs():
-    assert METRE_LOST_MP3.is_file()
+    _need(METRE_LOST_MP3)
     prac = extract_song_graphs(METRE_LOST_MP3, max_duration=10.0, name="metre_lost.mp3", mode="practical")
     res = extract_song_graphs(METRE_LOST_MP3, max_duration=10.0, name="metre_lost.mp3", mode="research")
     return {"practical": prac, "research": res}
@@ -83,6 +89,7 @@ def test_t4_02_mona_lisa_8s_research_extract_song_graphs(mona_lisa_research):
 
 
 def test_t4_03_mona_lisa_8s_http_post_graphs_practical(live_server):
+    _need(MONA_LISA_FLAC)
     _, port = live_server
     y, sr = load_audio(str(MONA_LISA_FLAC), target_sr=22050)
     wav = to_pcm16_wav_bytes(y[: int(8.2 * sr)], sr)

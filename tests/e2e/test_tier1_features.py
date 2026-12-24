@@ -245,7 +245,7 @@ def test_t1_ui_01_studio_html_served_on_root_and_path(live_server):
         assert code == 200
         assert "text/html" in headers.get("content-type", "")
         text = raw.decode("utf-8")
-        assert text == disk_html
+        assert text.replace("\r\n", "\n") == disk_html      # git may check out either line ending
         assert "<script>" in text and 'id="graphsGrid"' in text
 
 
