@@ -58,11 +58,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Test
+        id: tests
         run: |
           set -o pipefail
           pytest tests/ -q --tb=short -rf 2>&1 | tee test-output.txt
-          # Put the output in the job summary so a failure is diagnosable
-          # without needing log access to the runner.
+      # A step of its own: a failing test step stops before its next line.
+      - name: Put the output in the job summary
+        if: always()
+        run: |
           {
             echo "### pytest output"
             echo '```'
@@ -82,6 +85,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTS: ${{ steps.tests.outcome }}
         run: |
           python - <<'PY'
           import json, os, re, sys, traceback, urllib.request
@@ -90,10 +94,23 @@ jobs:
           except OSError:
               text = ""
           fails = [l for l in text.splitlines() if l.startswith(("FAILED", "ERROR"))]
+          if not fails and os.environ.get("TESTS") == "failure":
+              # No test failed, so Python itself died. Its fault handler wrote
+              # where: name the crash and the calls that led to it, inner first.
+              # The last one counts: Windows also reports exceptions that get handled.
+              crash = ([None] + list(re.finditer(r"(?:Windows fatal exception|Fatal Python error): (.*)", text)))[-1]
+              after = text[crash.start():] if crash else ""
+              calls = re.findall(r'File "(.+?)", line (\d+) in (\S+)',
+                                 after.partition("Current thread")[2].partition("\n\n")[0] or after)
+              calls = ["%s:%s %s" % (os.path.basename(f), n, name) for f, n, name in calls
+                       if not re.search(r"[\\/](_?pytest|pluggy)[\\/]|runpy", f)]
+              fails = ["crash: %s in %s" % (crash[1].strip(), " < ".join(calls[:12]) or "native code")
+                       if crash else "the test process died after: " + (text.strip().splitlines() or ["nothing"])[-1][-90:]]
           if not fails:
               print("no failures to report")
               raise SystemExit(0)
-          desc = " | ".join(re.sub(r" - .*", "", l) for l in fails[:6])[:130]
+          full = " | ".join(re.sub(r" - .*", "", l) for l in fails[:6])
+          desc = full[:130]
           token = os.environ.get("GH_TOKEN", "")
           if not token:
               print("no token in the environment; cannot post a status")
@@ -113,7 +130,7 @@ jobs:
           except Exception as exc:
               print("status post failed:", repr(exc))
               traceback.print_exc()
-          print("::error::" + desc)
+          print("::error::" + full[:1500])
           PY
 
   python-versions:
