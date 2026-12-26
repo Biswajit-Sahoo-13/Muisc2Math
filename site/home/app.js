@@ -97,7 +97,7 @@
   let over = 0; const lift = (v) => document.body.classList.toggle("over", v); addEventListener("dragenter", () => { over++; lift(true); }); addEventListener("dragleave", () => { if (--over <= 0) lift(false); }); addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); over = 0; lift(false); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
 
   /* ---- keep the song as .m2m: with the full engine when the app serves this page, otherwise written right here ---- */
-  let engine = false; if (window === window.top && location.protocol.startsWith("http")) fetch("/api/health").then((r) => r.json()).then((j) => { engine = !!j.ok; }).catch(() => {});
+  let engine = false; if (window === window.top && location.protocol === "http:") fetch("/api/health").then((r) => r.json()).then((j) => { engine = !!j.ok; }).catch(() => {});
   const size = (v) => v < 1e6 ? `${Math.round(v / 1000)} KB` : `${(v / 1e6).toFixed(1)} MB`; let writing = null; Deck.on("part", (v) => writing?.(v));
   function offer(st) {
     const box = $("save"); box.replaceChildren(); box.hidden = false; const b = document.createElement("button"), p = document.createElement("span"); b.className = "key"; b.type = "button"; b.textContent = "Save as .m2m"; p.style.marginLeft = "14px"; box.append(b, p); const say = (t) => { p.textContent = t; };
