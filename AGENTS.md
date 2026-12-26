@@ -37,6 +37,9 @@ runs locally in Python.
   `site/beat.html`, served at `/beat`; after changing an example song run
   `python tools/build_beat_page.py`. With `.m2m` files as arguments it writes
   one page that carries them all.
+- The website ("the radio") is `site/home/`, served at `/site/home/index.html`:
+  plain scripts, no build step. Its decoder `core.js` is generated: after changing
+  `site/beat.html` run `python tools/build_site.py`.
 - Bytes against fidelity for every format: `python tools/size_report.py`
   (`--check` compares with the committed report).
 
@@ -72,7 +75,9 @@ runs locally in Python.
    plays `.m2m` files with its own copy of the codec, the wave and beat equations and
    the Math-DAW engine. Change a formula, a constant or the bit coder in
    `src/` and you must change it there too; `tests/test_beat_player_parity.py`
-   holds them to the same samples. The coder is integer-only so that both
+   holds them to the same samples. The website's `site/home/pen.js` also *writes*
+   wave files and songs as text; `tests/test_score_text.py` holds it to Python.
+   The coder is integer-only so that both
    sides predict alike: keep `exp` and `log` out of it.
 7. **A ledger must play back what shipped.** `render_shipped` rebuilds
    `res_best.wav` from the ledger alone. Anything that changes the shipped
@@ -95,6 +100,7 @@ runs locally in Python.
 - `src/beat_equation.py` — beat equations: grid, bass voices, tones, hiss,
   renderer; `src/beat_match.py` grades them and must stay independent of it
 - `src/m2m_file.py`, `src/m2m_codec.py` — the `.m2m` container and bit coder
+- `src/score_text.py` — songs as text, one sound on each line (`.m2m` kind `T`)
 - `extension/` — the MV3 popup (see `extension/README.md`;
   `tests/test_extension_static.py` pins its contract with the server;
   roadmap: `docs/EXTENSION_ROADMAP.md`)

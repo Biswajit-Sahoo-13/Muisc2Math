@@ -76,3 +76,7 @@ Yes, in three ways, and they cost very different amounts:
 `site/beat.html` decodes the same files in the browser. All predictions are
 integer arithmetic; the tables that come from `atan` are written out in the
 page. The tests compare both decoders wave by wave and sample by sample.
+
+The website in `site/home/` uses a generated copy of that decoder (`core.js`), and
+its `pen.js` writes these files in the browser with a simpler ear model. Any
+decoder plays them; `m2m beat` makes the better file.

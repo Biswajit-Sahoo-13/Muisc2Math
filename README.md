@@ -31,6 +31,27 @@ compares them with the original. Everything runs on your computer.
 
 <br clear="right" />
 
+## The radio
+
+<img src="docs/images/radio.jpg" alt="The website: a silver radio with a glass that shows the equations of the song, two knobs, a cassette, four keys and a tuner" width="100%" />
+
+[`site/home/`](site/home/) is a website about the same equations. Scroll, and the
+radio opens to show how a song becomes waves.
+
+- Drop in a song, an MP4 video, an `.m2m` file or a text of equations, and turn a
+  knob to choose how many waves play.
+- Save the song as `.m2m` in the page, or write it down as text, one line for each
+  sound: `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
+- Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
+
+```bash
+m2m serve                       # then open http://127.0.0.1:8765/site/home/index.html
+```
+
+It is plain HTML and JavaScript without a build step, so any web server can host the
+folder. The page loads [three.js](https://threejs.org) (MIT) from cdnjs, and Zalando
+Sans and STIX Two (both OFL) from Google Fonts. Your song never leaves your computer.
+
 > **Three ways to turn a song into equations.**
 >
 > **Wave equations** (`m2m beat`, [docs/WAVE_EQUATIONS.md](docs/WAVE_EQUATIONS.md)): any song as a sum of short cosine waves, clean enough to listen to. *MONA LISA* (16.4 MB) becomes 2.1 MB and keeps 99.1% of the waveform's power. For the same measured quality Opus needs 1.15 to 1.48 times the bytes on average, MP3 1.35 to 1.65 times.
@@ -100,7 +121,7 @@ compares them with the original. Everything runs on your computer.
   - [4. Browser Extension (extension/)](#4-browser-extension-extension)
 - [Testing and Verification Guide](#testing-and-verification-guide)
   - [Full Pytest Suite Execution](#full-pytest-suite-execution)
-  - [The 10 Architectural Test Domains (All 89 Test Files)](#the-10-architectural-test-domains-all-89-test-files)
+  - [The 10 Architectural Test Domains (All 91 Test Files)](#the-10-architectural-test-domains-all-91-test-files)
   - [Defect-Driven Development (Pinned Defects D9-D15)](#defect-driven-development-pinned-defects-d9-d15)
   - [Browser Extension Self-Test](#browser-extension-self-test)
   - [Scoreboard Provenance Verification](#scoreboard-provenance-verification)
@@ -1100,6 +1121,7 @@ m2m serve --host 0.0.0.0 --port 9000
 | `/api/health` | `GET` | None | `200 OK` | Liveness health check. Returns `{"ok": true, "engine": "m2m-res"}` |
 | `/api/presets`| `GET` | None | `200 OK` | Serves public preset registry: `{"ok": true, "default": "standard", "presets": {...}}` |
 | `/beat` | `GET` | None | `200 OK` | The beat-equation player (`site/beat.html`) |
+| `/site/home/index.html` | `GET` | None | `200 OK` | The radio, a website about the same equations (`site/home/`) |
 | `/api/beat` | `POST` | Body: WAV, any rate, mono or stereo.<br>Query params: `name`, `quality` (best/good/small, or tiny/normal/high) | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | The song as beat equations: base64 `.m2m`, tempo, drop and the match report |
 | `/api/recreate`| `POST` | Body: Mono 22.05 kHz PCM16 WAV.<br>Query params: `preset`, `duration`, `audio` (1/0), flag overrides | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | Runs RES loop on uploaded WAV. Returns metrics, 4 pillars, equation text, and base64-encoded audio WAV |
 
@@ -1143,7 +1165,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **725 tests across 90 test files**:
+The repository contains a comprehensive automated test suite consisting of **731 tests across 91 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1159,7 +1181,7 @@ pytest tests/test_res_loop.py tests/test_res_bank.py -v
 > **Deprecation Notice for `unittest discover`:**  
 > Do **NOT** use `python -m unittest discover tests`. Standard `unittest` only discovers tests defined in classes inheriting from `unittest.TestCase`. Out of 90 test files, 68 files are written using modern functional pytest conventions (`def test_*`). Running `unittest discover` silently skips 537 tests (~73% of the test suite), giving false confidence. Always use `pytest`.
 
-### The 10 Architectural Test Domains (All 89 Test Files)
+### The 10 Architectural Test Domains (All 91 Test Files)
 
 The entire test suite is categorized into 10 architectural domains:
 
@@ -1168,13 +1190,13 @@ The entire test suite is categorized into 10 architectural domains:
 | **1. RES Engine Loop & Convergence** | `test_res_loop.py`<br>`test_res_loop_fastpath.py`<br>`test_res_loop_glide_lifter.py`<br>`test_res_iterations.py`<br>`test_res_early_stopping_parallel.py`<br>`test_res_speed_and_incremental.py`<br>`test_res_time_alignment.py`<br>`test_res_ola_boundary.py`<br>`test_res_transient_ola.py`<br>`test_res_phase5_stabilization.py`<br>`test_res_pool_guard.py` | Iterative equation synthesis loop convergence; coordinate lifter updates; process pool worker guards; sub-sample time alignment; early-stopping heuristics; Overlap-Add (OLA) smoothstep boundary stitching; Phase 5 stabilization (smooth Hann crossfades, LPC noise gating, 2.0 Hz refinement damping). |
 | **2. Hypothesis Bank & Physics Models** | `test_res_bank.py`<br>`test_res_bank_accepts_burst.py`<br>`test_res_bank_noise.py`<br>`test_res_lpc_noise.py`<br>`test_noise_envelope.py`<br>`test_res_percussive.py`<br>`test_res_whistle_suppression.py`<br>`test_res_attack_phase.py`<br>`test_res_instantaneous_phase.py` | Class B harmonic strings; Class C++ stochastic noise; Class D modal burst percussives; Class E broadband exciter strikes; LPC formant noise; anti-birdie / parasitic whistle suppression; Hilbert instantaneous phase. |
 | **3. Referee, Gating & Metric Lanes** | `test_res_spectral_lane.py`<br>`test_res_mrstft_lane.py`<br>`test_res_lane_floor.py`<br>`test_res_metric_honesty.py`<br>`test_eval_metrics.py`<br>`test_fidelity.py`<br>`test_exact_codec.py` | Spectral magnitude acceptance lane; Multi-Resolution STFT (MR-STFT) referee; 4-pillar fidelity benchmark (tone, spectrum, bands, loudness; original = 100%); exact mode (equations + residual = the source's own samples). |
-| **4. Refinement, Lifter & Invariants** | `test_res_replica.py`<br>`test_res_phase_origin.py`<br>`test_res_polish.py`<br>`test_res_joint_refinement.py`<br>`test_res_clustered_refinement.py`<br>`test_joint_refine_wiring.py`<br>`test_res_joint_freq_refine.py`<br>`test_res_energy_parity.py`<br>`test_res_render_slicing.py`<br>`test_res_trajectory_defects.py` | Non-tautological replica parity (analyser vs renderer agreement < 1e-11 rad); origin rephasing (`_rephase_to_section`); polish continuous decay refiner; clustered TRF joint optimization (<10 Hz collisions); RMS/LS loudness parity; pinned defects D9–D12. |
+| **4. Refinement, Lifter & Invariants** | `test_res_replica.py`<br>`test_res_phase_origin.py`<br>`test_res_polish.py`<br>`test_res_joint_refinement.py`<br>`test_res_clustered_refinement.py`<br>`test_joint_refine_wiring.py`<br>`test_res_joint_freq_refine.py`<br>`test_res_energy_parity.py`<br>`test_res_render_slicing.py`<br>`test_res_precision_m2.py`<br>`test_res_trajectory_defects.py` | Non-tautological replica parity (analyser vs renderer agreement < 1e-11 rad); origin rephasing (`_rephase_to_section`); polish continuous decay refiner; clustered TRF joint optimization (<10 Hz collisions); RMS/LS loudness parity; pinned defects D9–D12. |
 | **5. Evidence & Separation** | `test_res_evidence_hpss_beat.py`<br>`test_res_multi_resolution.py`<br>`test_res_band_quota.py`<br>`test_res_track_band_selection.py`<br>`test_res_phase6_stems.py`<br>`test_res_stem_partition.py`<br>`test_res_web_stems.py` | Beat-aware sectioning; CQT + reassigned STFT evidence; band-reserved peak quotas preventing high-frequency starvation (-13 dB deficit guard); tri-mode stem separation (auto, demucs, dir) & 4-stem partition. |
 | **6. Formula Architecture & Symbolic Engine** | `test_partial_schema.py`<br>`test_formula_bank.py`<br>`test_equation_discovery.py`<br>`test_math_track_engine.py`<br>`test_note_layer.py`<br>`test_note_extraction.py`<br>`test_res_presets.py` | Strict partial key schema validation; Tier 1-3 acoustic formula bank; Pareto front symbolic regression; Math-DAW multi-track engine & continuous phase; note layer (beat pairs, 12-TET snap, 808 note events); central preset flag registry (`src/res_presets.py`). |
-| **7. Classical DSP, SMS & Synthesis** | `test_analysis.py`<br>`test_spectrogram_math.py`<br>`test_sinusoidal_model.py`<br>`test_synthesis.py`<br>`test_residual.py`<br>`test_error_correction.py`<br>`test_closed_loop.py`<br>`test_beat_detection.py`<br>`test_toneprint.py`<br>`test_tone_remake.py`<br>`test_sms_remake.py`<br>`test_song_recreation.py`<br>`test_timeline.py` | Coherent gain window normalization; parabolic peak interpolation; Sinusoidal Modeling Synthesis (SMS); closed-loop error correction; Shazam-style landmark audio fingerprinting; multi-band spectral-flux beat tracking. |
+| **7. Classical DSP, SMS & Synthesis** | `test_analysis.py`<br>`test_spectrogram_math.py`<br>`test_sinusoidal_model.py`<br>`test_sinusoidal_precision.py`<br>`test_synthesis.py`<br>`test_residual.py`<br>`test_error_correction.py`<br>`test_closed_loop.py`<br>`test_beat_detection.py`<br>`test_toneprint.py`<br>`test_tone_remake.py`<br>`test_sms_remake.py`<br>`test_song_recreation.py`<br>`test_timeline.py` | Coherent gain window normalization; parabolic peak interpolation; Sinusoidal Modeling Synthesis (SMS); closed-loop error correction; Shazam-style landmark audio fingerprinting; multi-band spectral-flux beat tracking. |
 | **8. Web App, API & Extension** | `test_app_structure.py`<br>`test_app_res.py`<br>`test_app_upload.py`<br>`test_app_benchmarks.py`<br>`test_res_ui.py`<br>`test_res_server.py`<br>`test_extension_static.py` | Streamlit `app.py` AST structure & UI state; live stage streaming; local HTTP API server contract (`/api/health`, `/api/presets`, `/api/recreate`, single-job 409 lock); Manifest V3 extension static contract. |
-| **9. Tooling, Packaging & Integrations** | `test_architecture_imports.py`<br>`test_bytebeat_url.py`<br>`test_viral_math_reels.py`<br>`test_llm_backends.py`<br>`test_res_psychoacoustic.py`<br>`test_res_benchmark_fixture.py` | Circular import prevention; Dollchan bytebeat share-link encoding; viral phonk video equations; 11 headless LLM backend adapters with safe subprocess isolation; psychoacoustic masking losses. |
-| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
+| **9. Tooling, Packaging & Integrations** | `test_architecture_imports.py`<br>`test_bytebeat_url.py`<br>`test_viral_math_reels.py`<br>`test_llm_backends.py`<br>`test_res_psychoacoustic.py`<br>`test_res_benchmark_fixture.py`<br>`e2e/test_tier1_features.py`<br>`e2e/test_tier2_boundaries.py`<br>`e2e/test_tier3_combinations.py`<br>`e2e/test_tier4_realworld.py` | Circular import prevention; Dollchan bytebeat share-link encoding; viral phonk video equations; 11 headless LLM backend adapters with safe subprocess isolation; psychoacoustic masking losses; end-to-end runs in four tiers, from single features to whole songs. |
+| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_score_text.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; songs as text; files saved in the website played by Python; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
 
 ### Defect-Driven Development (Pinned Defects D9-D15)
 
@@ -1273,6 +1295,7 @@ ruff check .
 │   ├── beat_match.py           # Independent check: hits, bass pitch, loudness, drop
 │   ├── beat_song.py            # Song file -> .m2m, player page, WAV, report
 │   ├── m2m_file.py             # The .m2m container: beat equations, projects, RES ledgers
+│   ├── score_text.py           # Songs as text: one decaying wave or burst of noise on each line
 │   ├── m2m_codec.py            # Integer-only context-mixing bit coder (shared with the browser)
 │   ├── formula_bank.py         # 3-tier formula bank, L-BFGS-B optimizer, Pareto selection
 │   ├── sinusoidal_model.py     # SMS analysis: Brent refinement, de-chirp, envelope fitting
@@ -1296,7 +1319,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 725 tests across 90 modules spanning 10 architectural domains
+├── tests/                      # 731 tests across 91 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec
@@ -1313,6 +1336,7 @@ ruff check .
 │   ├── fidelity_report.py       # Reproduces 4-pillar fidelity report for any run directory
 │   ├── size_report.py           # Every format on the same audio: bytes against fidelity
 │   ├── build_beat_page.py       # Example songs into site/beat.html, or your songs on one page
+│   ├── build_site.py            # Copies the player's decoder into the website
 │   ├── beat_player_core.cjs     # Runs the player's decoder in Node for the parity tests
 │   ├── build_project_bundle.py  # Assembles self-contained AI agent context bundle
 │   ├── make_fixtures.py        # Regenerates frozen fixture set with separated stems
@@ -1330,7 +1354,7 @@ ruff check .
 │   ├── NOTE_LAYER.md           # Frequency-native note equations design and measurements
 │   ├── EXTENSION_ROADMAP.md    # Browser extension architecture, tabCapture, and roadmap
 │   └── AGENT_PROMPT_PHYSICS_ARCHITECTURE.md # Self-contained prompt for AI coding agents
-├── site/                       # Beat-equation player (beat.html), studio, and the Dollchan player
+├── site/                       # The radio (home/), beat-equation player (beat.html), studio, and the Dollchan player
 ├── bytebeat-composer/          # Embedded Bytebeat composer and visualizer tool
 └── data/
     ├── input/                  # Benchmark audio files (math_chord.wav, math_melody.wav)

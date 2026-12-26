@@ -6,6 +6,7 @@ Kinds:
 
 - ``W`` a song as a sum of cosine waves (:mod:`src.wave_equation`), bit-coded;
 - ``B`` beat equations of a song (:mod:`src.beat_equation`), bit-coded;
+- ``T`` a song as text, one sound on each line (:mod:`src.score_text`), deflated;
 - ``P`` a Math-DAW project (music written as equations), deflated JSON;
 - ``R`` a RES ledger, every parameter its renderer reads;
 - ``X`` a RES ledger plus the exact residual: the original PCM, bit for bit.
@@ -24,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from src import beat_equation as beat
+from src import score_text
 from src import wave_equation as wave
 from src.m2m_codec import Decoder, Encoder, code_int
 
@@ -419,6 +421,9 @@ def pack(obj: Dict[str, Any], exact: Optional[np.ndarray] = None) -> bytes:
         return _wrap(b"B", _pack_beat(obj))
     if fmt == wave.FORMAT:
         return _wrap(b"W", obj["payload"])
+    if fmt == "m2m-score":
+        z = zlib.compressobj(9, zlib.DEFLATED, -15)
+        return _wrap(b"T", b"\x01" + z.compress(obj["text"].encode("utf-8")) + z.flush())
     if fmt == "math-daw-project":
         return _wrap(b"P", _deflate(obj))
     if str(obj.get("schema", "")).startswith("res/"):
@@ -454,6 +459,11 @@ def unpack(data: bytes) -> Dict[str, Any]:
             raise M2MFormatError(str(exc)) from None
         head.pop("_body")
         return {**head, "payload": payload}
+    if kind == b"T":
+        if payload[:1] != b"\x01":
+            raise M2MFormatError("this file was made by a newer version")
+        text = zlib.decompress(payload[1:], -15).decode("utf-8")
+        return {"format": "m2m-score", "text": text}
     if kind == b"P":
         return _inflate(payload)
     if kind == b"R":
@@ -471,6 +481,9 @@ def render_file(data: bytes) -> Tuple[np.ndarray, int]:
         return beat.render(r), int(r["sr"])
     if kind == b"W":
         return wave.decode(payload)[0].astype(np.float64), wave.SR
+    if kind == b"T":
+        y, sr = score_text.render(unpack(data)["text"])
+        return y.astype(np.float64), sr
     if kind == b"P":
         from src.math_track_engine import Project, render
 

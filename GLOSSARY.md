@@ -130,5 +130,6 @@ depth, seam, adapter, leverage, locality) for the structure.
   is the size/quality dial.
 - **Drop** — the step where the bass comes back hardest and stays at the
   song's full level.
-- **`.m2m` file** — the playable container: beat equations, a Math-DAW
-  project, or a RES ledger with or without its exact residual.
+- **Score** — a song as text: one decaying wave or burst of noise on each line.
+- **`.m2m` file** — the playable container: waves, beat equations, a score, a
+  Math-DAW project, or a RES ledger with or without its exact residual.

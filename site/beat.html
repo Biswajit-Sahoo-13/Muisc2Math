@@ -296,6 +296,7 @@ async function unpack(bytes) {
     return JSON.parse(await new Response(s).text());
   }
   if (kind === "W") return unpackWave(p);
+  if (kind === "T") throw new Error("This .m2m file is a song as text. Open it on the website, or turn it into sound with: python main.py unpack");
   if (kind !== "B") throw new Error("This .m2m file holds a studio model. Turn it into sound with: python main.py unpack");
   const d = new DataView(p.buffer, p.byteOffset, p.byteLength);
   if (d.getUint8(0) !== 1) throw new Error("This file was made by a newer version.");

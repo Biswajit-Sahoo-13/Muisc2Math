@@ -99,7 +99,9 @@ used.
 
 | kind | holds | made by |
 |---|---|---|
-| `B` | beat equations | `m2m beat` |
+| `B` | beat equations | `m2m beat --quality normal` |
+| `W` | a song as waves, see [WAVE_EQUATIONS.md](WAVE_EQUATIONS.md) | `m2m beat`, or the website |
+| `T` | a song as text, one sound on each line | the website (`site/home/`) |
 | `P` | a Math-DAW project: music *written* as equations | `m2m pack -i project.json` |
 | `R` | a RES ledger, every number its renderer reads | `m2m pack -i res_ledger.json` |
 | `X` | a RES ledger plus the exact residual | `m2m pack -i res_ledger.json --exact original.wav` |
@@ -111,6 +113,23 @@ every fixture above: a residual from an independent render costs about as many
 bits as the audio did. It is there for when the equations are wanted as well.
 
 A damaged file is refused, never played.
+
+### Songs as text
+
+A file of kind `T`, or a plain `.txt` file, holds lines that are added together:
+
+    # length 137.20
+    # name My song
+    0.183*exp(-7.1*(t-0.512))*cos(2*pi*48.4*(t-0.512)+1.57)*(0.512<t<0.862) # pan 0.2
+    0.021*exp(-38*(t-1.204))*noise(5200,9500)*(1.204<t<1.31)
+    re(0.183*exp((-7.1+304.11i)*(t-0.512)+1.57i))*(0.512<t<0.862)
+
+They are a struck wave, a burst of noise between two pitches, and the first line
+again as a complex number. The website finds such lines in a song, one struck
+sound after the other. The result is a sketch you can read and edit, not a copy:
+for a copy, use waves. `src/score_text.py` plays the same three forms. The website
+also plays free formulas, such as `y = 3sin(2π·220t)e^(-5·mod(t,0.5))`; Python
+refuses those.
 
 ## Two players, one instrument
 
