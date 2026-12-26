@@ -11,7 +11,7 @@
 - The `.m2m` file format, with `m2m pack` and `m2m unpack`.
 - A browser player (`site/beat.html`, served at `/beat`) that draws the
   equations while they play, and `tools/build_beat_page.py` to put songs on one page.
-- The radio (`site/home/`): a website that plays a song from its waves, opens to
+- [The radio](https://biswajit-sahoo-13.github.io/Muisc2Math/) (`site/home/`): a website that plays a song from its waves, opens to
   show how that works, takes videos, and saves `.m2m` files in the page.
 - Songs as text (`.m2m` kind `T`, `src/score_text.py`): one decaying wave or
   burst of noise on each line. The website writes them, and `m2m unpack` plays them.

@@ -33,10 +33,10 @@ compares them with the original. Everything runs on your computer.
 
 ## The radio
 
-<img src="docs/images/radio.jpg" alt="The website: a silver radio with a glass that shows the equations of the song, two knobs, a cassette, four keys and a tuner" width="100%" />
+<a href="https://biswajit-sahoo-13.github.io/Muisc2Math/"><img src="docs/images/radio.jpg" alt="The website: a silver radio with a glass that shows the equations of the song, two knobs, a cassette, four keys and a tuner" width="100%" /></a>
 
-[`site/home/`](site/home/) is a website about the same equations. Scroll, and the
-radio opens to show how a song becomes waves.
+**[Open the radio](https://biswajit-sahoo-13.github.io/Muisc2Math/)**. It runs in the browser, and there is nothing to
+install. Scroll, and it opens to show how a song becomes waves.
 
 - Drop in a song, an MP4 video, an `.m2m` file or a text of equations, and turn a
   knob to choose how many waves play.
@@ -44,12 +44,14 @@ radio opens to show how a song becomes waves.
   sound: `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
+With the full engine behind it, on your own computer:
+
 ```bash
 m2m serve                       # then open http://127.0.0.1:8765/site/home/index.html
 ```
 
-It is plain HTML and JavaScript without a build step, so any web server can host the
-folder. The page loads [three.js](https://threejs.org) (MIT) from cdnjs, and Zalando
+It is plain HTML and JavaScript without a build step or a database, so any web server
+can host the folder [`site/home/`](site/home/). The page loads [three.js](https://threejs.org) (MIT) from cdnjs, and Zalando
 Sans and STIX Two (both OFL) from Google Fonts. Your song never leaves your computer.
 
 > **Three ways to turn a song into equations.**

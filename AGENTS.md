@@ -39,7 +39,11 @@ runs locally in Python.
   one page that carries them all.
 - The website ("the radio") is `site/home/`, served at `/site/home/index.html`:
   plain scripts, no build step. Its decoder `core.js` is generated: after changing
-  `site/beat.html` run `python tools/build_site.py`.
+  `site/beat.html` run `python tools/build_site.py`. It is public at
+  https://biswajit-sahoo-13.github.io/Muisc2Math/ from the `gh-pages` branch.
+  A change goes live with
+  `git push origin "$(git subtree split --prefix site/home)":refs/heads/gh-pages`
+  (GitHub does not rebuild the page when a workflow pushes that branch).
 - Bytes against fidelity for every format: `python tools/size_report.py`
   (`--check` compares with the committed report).
 
