@@ -23,6 +23,7 @@
 - 16-step patterns played four times too slowly (D15).
 - Loud songs were distorted by an overload stage (D16).
 - Clean high tones could come back as noise (D17).
+- Sounds shorter than 0.07 seconds could crash Python (D18).
 
 ## 0.1.0
 

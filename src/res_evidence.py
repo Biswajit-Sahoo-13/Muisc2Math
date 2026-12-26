@@ -27,9 +27,8 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 import numpy as np
 import scipy.signal
-import librosa
 
-from src.analysis import cqifft_correct, load_audio
+from src.analysis import cqifft_correct, hpss, load_audio
 from src.beat_detection import detect_beats
 from src.sinusoidal_model import sinusoidal_reconstruction
 from src.residual import (
@@ -96,7 +95,7 @@ def separate_stems(
       2. Exact subtraction for remainder:
          y_mid_high = y - y_bass
       3. Librosa HPSS splits y_mid_high into y_harm (vocals/synths) and y_perc (drums):
-         y_harm, y_perc = librosa.effects.hpss(y_mid_high)
+         y_harm, y_perc = hpss(y_mid_high)
       4. Exact residual to other:
          y_other = y_mid_high - (y_harm + y_perc)
       Guarantees: y_bass + y_drums + y_vocals + y_other == y to machine precision (< 1e-12).
@@ -166,13 +165,9 @@ def separate_stems(
     y_bass = scipy.signal.sosfiltfilt(sos_lp, y)
     y_mid_high = y - y_bass
 
-    if n >= 1024:
-        try:
-            yh, yp = librosa.effects.hpss(y_mid_high)
-        except Exception:
-            yh = y_mid_high
-            yp = np.zeros_like(y_mid_high)
-    else:
+    try:
+        yh, yp = hpss(y_mid_high)
+    except Exception:
         yh = y_mid_high
         yp = np.zeros_like(y_mid_high)
 
@@ -528,7 +523,6 @@ def build_evidence(
     equations that belong to it plus its measured fidelity metrics against the
     original, so an agent can see exactly which sections are under-described.
     """
-    import librosa
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -547,7 +541,7 @@ def build_evidence(
     y_harm = y
     if use_hpss and n >= 4 * hop_length:
         try:
-            yh, yp = librosa.effects.hpss(y)
+            yh, yp = hpss(y)
             e_tot = float(np.sum(y ** 2))
             if e_tot > 1e-12:
                 percussive_ratio = float(np.sum(yp ** 2)) / e_tot

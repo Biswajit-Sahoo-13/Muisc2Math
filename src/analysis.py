@@ -132,6 +132,20 @@ def load_audio(
     return y, sr
 
 
+def hpss(y: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """``librosa.effects.hpss``, ``(harmonic, percussive)``, for a sound of any length.
+
+    D18: below 1536 samples the spectrogram has two or three steps, and half the
+    median filter's window (15 steps) is at least four times that. SciPy then
+    reads one step before the start of the data. At two steps 26% of its values
+    were wrong, and GitHub's Windows tests died there with an access violation.
+    A sound that short comes back whole, as harmonic.
+    """
+    if len(y) < 1536:
+        return y, np.zeros_like(y)
+    return librosa.effects.hpss(y)
+
+
 def compute_normalized_stft(
     y: np.ndarray,
     sr: int = 44100,

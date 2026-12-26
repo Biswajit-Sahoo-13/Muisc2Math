@@ -69,7 +69,8 @@ runs locally in Python.
    not a real engine parameter fails `tests/test_res_presets.py`.
 5. **Defect-driven development.** Measured defects are pinned as tests
    (`tests/test_res_trajectory_defects.py` D9–D12, `docs/res_research.md`
-   D1–D8, `docs/BEAT_EQUATIONS.md` D13–D15). Reproduce → pin → fix; keep the
+   D1–D8, `docs/BEAT_EQUATIONS.md` D13–D15, `docs/WAVE_EQUATIONS.md` D16–D17,
+   `tests/test_res_stem_partition.py` D18). Reproduce → pin → fix; keep the
    numbers in docstrings.
 6. **The browser player is a second renderer.** `site/beat.html` decodes and
    plays `.m2m` files with its own copy of the codec, the wave and beat equations and

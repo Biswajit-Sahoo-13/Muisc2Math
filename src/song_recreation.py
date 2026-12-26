@@ -13,6 +13,7 @@ import librosa
 import soundfile as sf
 import matplotlib.pyplot as plt
 
+from src.analysis import hpss
 from src.math_track_engine import Project, Track
 from src.beat_detection import detect_beats
 
@@ -38,7 +39,7 @@ def analyze_song_structure(
     key_root = note_names[int(np.argmax(chroma_mean))]
 
     # 3. Harmonic / Percussive Energy
-    y_harm, y_perc = librosa.effects.hpss(y)
+    y_harm, y_perc = hpss(y)
     harm_rms = float(np.mean(y_harm ** 2))
     perc_rms = float(np.mean(y_perc ** 2))
 
@@ -301,14 +302,12 @@ def _load_audio_any(
 
 def _classify_audio_physics(y: np.ndarray, sr: int) -> tuple[float, float]:
     """Measure percussive-to-total and sub-150 Hz energy ratios for acoustic routing."""
-    import librosa
-
     x = np.asarray(y, dtype=np.float64).ravel()
     if x.size < 256:
         return 0.0, 0.0
     e_tot = float(np.sum(x ** 2)) + 1e-12
     try:
-        _, yp = librosa.effects.hpss(x)
+        _, yp = hpss(x)
         perc_ratio = float(np.sum(yp ** 2)) / e_tot
     except Exception:
         perc_ratio = 0.0
