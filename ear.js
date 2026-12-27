@@ -26,8 +26,13 @@
   /* ---- the engine on this computer ---- */
   const local = location.protocol === "http:", near = (path, o) => fetch((local ? "" : "http://127.0.0.1:8765") + path, o), KEY = "m2m-engine", known = () => { try { return local || localStorage.getItem(KEY) === "1"; } catch { return local; } };
   async function find(ms) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const j = await (await near("/api/health", { signal: c.signal })).json(); return j.ok ? j : null; } catch { return null; } finally { clearTimeout(t); } }
-  async function fetched(q, ms = 5000) {
-    show("busy", "Looking for your engine\u2026"); const j = await find(ms); if (!j) return show("ask", local ? "The engine does not answer. Is it still running?" : "I cannot reach the engine. Start it on this computer, and when your browser asks, allow this page to talk to it. Then press Use my engine again."); if (!j.links) return show("ask", "Your engine needs yt-dlp to read YouTube. Install it with: pip install yt-dlp"); try { localStorage.setItem(KEY, "1"); } catch { /* private window */ }
+  /* A page may not start a program, but it may open a link of a kind that a program has registered: start-radio.bat registers this one. The browser asks first, and where nothing is registered nothing happens. `asking` leaves time for the browser's own question the first time */
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms)); async function rouse(asking) {
+    let j = await find(asking ? 30000 : 2500); if (j || !fine) return j; const f = document.createElement("iframe"); f.hidden = true; f.src = "music2math://start"; document.body.append(f); const t0 = performance.now();
+    while (!j && performance.now() - t0 < 20000) { air.textContent = `Starting your engine\u2026 ${Math.round((performance.now() - t0) / 1000)} s`; await pause(500); j = await find(1500); } f.remove(); return j;
+  }
+  async function fetched(q, asking) {
+    show("busy", "Looking for your engine\u2026"); const j = await rouse(asking); if (!j) return show("ask", "I cannot reach the engine. Double-click start-radio.bat in its folder once: after that this page can start it by itself. When your browser asks, say yes."); if (!j.links) return show("ask", "Your engine needs yt-dlp to read YouTube. Install it with: pip install yt-dlp"); try { localStorage.setItem(KEY, "1"); } catch { /* private window */ }
     const t0 = performance.now(), tick = setInterval(() => { air.textContent = `Your engine is fetching it, ${Math.round((performance.now() - t0) / 1000)} s`; }, 500); air.textContent = "Your engine is fetching it\u2026";
     try {
       const r = await near("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: q.url }) }); if (!r.ok) throw new Error((await r.json()).error); const name = decodeURIComponent(r.headers.get("X-Song-Name") || "From YouTube").replace(/[\\/:*?"<>|]+/g, " ").trim(), b = await r.blob(), f = new File([b], `${name}.${/mp4/.test(b.type) ? "m4a" : "weba"}`, { type: b.type }); f.from = "YouTube";
@@ -35,7 +40,7 @@
     } catch (e) { show("ask", e.message || "That did not work. Try again."); } finally { clearInterval(tick); }
   }
   async function open(q) {
-    now = q; Deck.wake(); if (q.tube) return known() ? fetched(q) : show("ask", "YouTube gives its sound to no website, but your own computer can fetch it. Start the free engine, then press Use my engine."); if (q.file) { show("busy", "Fetching the file\u2026"); try { const r = await fetch(q.url); if (!r.ok) throw 0; await app.load(new File([await r.blob()], q.file)); url.value = ""; return show("idle"); } catch { url.value = ""; show("idle"); return wrong("That site keeps its files to itself. Download the file and drop it in the radio."); } }
+    now = q; Deck.wake(); if (q.tube) return known() ? fetched(q) : show("ask", "YouTube gives its sound to no website, but your own computer can fetch it. Press Use my engine: when it is installed, it starts by itself."); if (q.file) { show("busy", "Fetching the file\u2026"); try { const r = await fetch(q.url); if (!r.ok) throw 0; await app.load(new File([await r.blob()], q.file)); url.value = ""; return show("idle"); } catch { url.value = ""; show("idle"); return wrong("That site keeps its files to itself. Download the file and drop it in the radio."); } }
     return along(q);
   }
   function along(q) {
@@ -64,7 +69,7 @@
     const s = await Deck.calc("sound", l.slice(a = Math.max(0, a - 1500), b = Math.min(t.got * N, b + SR / 5)), r.slice(a, b)); mine = { ...s, name: t.name, size: 0 }; await app.put(mine, false); show("done", `${full ? "The tape is full: 4 minutes." : "On the tape."} Save it only if you may.`);
   }
 
-  form.onsubmit = (e) => { e.preventDefault(); if (mode === "air") return finish(); if (mode === "open") return listen(); if (mode === "ask") return fetched(now, 30000); if (mode === "done") { url.value = ""; show("idle"); return url.focus(); } const q = read(url.value); q ? open(q) : wrong("That is not a link. A YouTube link looks like youtube.com/watch?v=\u2026"); };
+  form.onsubmit = (e) => { e.preventDefault(); if (mode === "air") return finish(); if (mode === "open") return listen(); if (mode === "ask") return fetched(now, true); if (mode === "done") { url.value = ""; show("idle"); return url.focus(); } const q = read(url.value); q ? open(q) : wrong("That is not a link. A YouTube link looks like youtube.com/watch?v=\u2026"); };
   url.oninput = () => url.setCustomValidity(""); undo.onclick = () => { show("idle"); url.focus(); url.select(); }; alt.onclick = () => along(now);
   /* phones have no engine and cannot hear another tab, and inside another site the browser forbids both */
   if (!fine || window !== window.top) form.remove(); else { show("idle"); app.link = (t) => { const q = read(t); if (!q || mode === "air") return false; url.value = t.trim(); scrollTo({ top: 0 }); open(q); return true; }; }
