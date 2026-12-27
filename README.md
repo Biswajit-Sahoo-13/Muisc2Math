@@ -8,6 +8,7 @@
   <img src="https://img.shields.io/badge/Repository-Biswajit--Sahoo--13%2FMuisc2Math-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub Repository" />
   <img src="https://img.shields.io/badge/Architecture-M2M%20(RES)-6c5ce7?style=flat-square" alt="Architecture" />
   <img src="https://img.shields.io/badge/License-MIT-2ecc71?style=flat-square" alt="MIT License" />
+  <a href="https://hub.xerj.org/contributors/Biswajit-Sahoo-13"><img src="https://hub.xerj.org/contributors/Biswajit-Sahoo-13/badge.svg" alt="XERJ Corpus Hub contributor" /></a>
 </p>
 
 > A mathematically rigorous digital signal processing (DSP) pipeline that reverse-engineers continuous instrumental and polyphonic audio files ($x(t)$) into compact analytical equations (JSON), reconstructing synthetic audio ($\hat{x}(t)$) using **Dictionary-Based Sparse Modeling**, **Constant-Q Spectrograms**, **Sinusoidal Modeling Synthesis (SMS)**, and an interactive **Multi-Track Equation DAW**.
@@ -28,6 +29,9 @@ The page plays the song from its equations, shows them while they sound, and
 compares them with the original. Everything runs on your computer.
 
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Installation](INSTALL.md)
+
+This project is listed in the [XERJ Corpus Hub](https://hub.xerj.org/corpus/biswajit-sahoo-13--muisc2math),
+an open library of source code that AI coding agents search before they write code.
 
 <br clear="right" />
 
