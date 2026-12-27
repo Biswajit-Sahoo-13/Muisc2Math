@@ -116,3 +116,8 @@ page. The tests compare both decoders wave by wave and sample by sample.
 The website in `site/home/` uses a generated copy of that decoder (`core.js`), and
 its `pen.js` writes these files in the browser. `tests/test_score_text.py` holds the
 page's files and its ear to Python's.
+
+There is also a player that is not ours. dollchan.net/bytebeat runs JavaScript, and in its
+`Funcbeat` mode at `44100Hz` it plays a saved `.txt`: the lines of the song between two
+backticks, and about 30 lines of code that add them up. The same test runs that code the way
+Dollchan does and compares it with Python, sample by sample.

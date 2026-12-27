@@ -44,6 +44,10 @@ install. Scroll, and it opens to show how a song becomes waves.
   `mid(t-1.486077)*(812cos48-455cos59+312cos70)`, with `cos` or with `e` and `i`. Change a
   number and hear it. Or a short version with one line for each sound:
   `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
+- Check that nobody cheats: **Open in Dollchan** plays the equations in
+  [dollchan.net/bytebeat](https://dollchan.net/bytebeat/), a player that is not ours and gets
+  nothing but the text. A saved `.txt` can also be pasted there as it is, with `Funcbeat` and
+  `44100Hz`.
 - Take your song apart: the band's players are its kick, clap, hats, bass, chords and
   melody. Pull one out, or let the band's own drums follow the song's beat.
 - Save it as `.m2m`. Levels writes your song in up to four qualities, reads each file back
@@ -1202,7 +1206,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **835 tests across 95 test files**:
+The repository contains a comprehensive automated test suite consisting of **838 tests across 95 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1358,7 +1362,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 835 tests across 95 modules spanning 10 architectural domains
+├── tests/                      # 838 tests across 95 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

@@ -1,9 +1,12 @@
 """Songs as text, the website's own pen and its live tape: what the page writes, Python reads."""
+import base64
 import importlib.util
 import json
 import math
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -112,6 +115,51 @@ def test_the_whole_song_as_text(tmp_path):
     arrows, _ = score_text.render(told["arrows"])
     assert np.array_equal(arrows, mine) and "re(mid(t-" in told["arrows"]
     assert [q for q in told["back"].splitlines() if not q.startswith("#")] == lines
+
+
+# What dollchan.net/bytebeat does in its Funcbeat mode: it runs the code once, with the names of Math at hand, and asks the function that comes back for every sample.
+DOLLCHAN = ("const play=(code,from,n)=>{const f=new Function(`var { ${Object.getOwnPropertyNames(Math).join(', ')} } = Math; return (function() {\\n${code}\\n}).call(globalThis);`)(),"
+            "L=new Float32Array(n),R=new Float32Array(n);for(let i=0;i<n;i++)[L[i],R[i]]=f((from+i)/44100,44100);return {L,R}};")
+
+
+@needs_node
+def test_somebody_elses_player_plays_the_saved_text(tmp_path):
+    """A saved .txt is a program for dollchan.net/bytebeat. That player knows only the equations, and it plays the song."""
+    song, told = a_song(), tmp_path / "told.json"
+    song.tofile(tmp_path / "song.f32")
+    page = in_the_page(tmp_path, SIDES + DOLLCHAN + "const text=PEN.moments(L,R,'Test tone').text,all=PEN.program(text),arrows=PEN.program(PEN.toComplex(text)),part=PEN.program(text,0.5,250000);"
+                       "fs.writeFileSync(args[0],JSON.stringify({text,all,part,url:await PEN.link(part.code)}));const y=play(all.code,0,L.length),z=play(arrows.code,0,4410);"
+                       "if(z.L.some((v,i)=>v!==y.L[i]))throw new Error('with e to the power of i it sounds different');"
+                       "const o=Math.round(part.start*44100),n=Math.round(part.secs*44100),p=play(part.code,0,n);for(let i=2048;i<n-2048;i++)if(Math.abs(p.L[i]-y.L[o+i])>1e-6)throw new Error('the part sounds different');return y", str(told), str(tmp_path / "song.f32"))
+    told = json.loads(told.read_text(encoding="utf-8"))
+    mine, _ = score_text.render(told["text"])
+    assert page.shape == mine.shape and np.abs(page - mine).max() < 2e-6 and match(page, song) > 0.997
+    # Python and the page read the saved program as the same text
+    assert score_text.inside(told["all"]["code"]) == told["text"] and np.array_equal(score_text.render(told["all"]["code"])[0], mine)
+    # a link holds a part, with the mode (3: Funcbeat) and the rate already set
+    head, _, packed = told["url"].partition("#4")
+    raw = base64.b64decode(packed)
+    assert head == "https://dollchan.net/bytebeat/" and raw[0] == 3 and struct.unpack("<f", raw[1:5]) == (44100,)
+    assert zlib.decompress(raw[5:], -15).decode() == told["part"]["code"]
+    assert not told["part"]["all"] and 0.49 < told["part"]["start"] < 0.55 and 0.1 < told["part"]["secs"] < 0.9
+
+
+@needs_node
+def test_the_short_lines_play_there_too(tmp_path):
+    calm = "\n".join(q for q in TEXT.splitlines() if "noise" not in q)
+    page = in_the_page(tmp_path, DOLLCHAN + "const [calm,all]=JSON.parse(args[0]),n=66150,a=play(PEN.program(calm).code,0,n),b=play(PEN.program(all).code,0,n);let e=0;for(let i=11025;i<26460;i++)e+=(b.L[i]-a.L[i])**2;"
+                       "if(!(e>0))throw new Error('the noise is missing');return a", json.dumps([calm, TEXT]))
+    mine, _ = score_text.render(calm)
+    assert page.shape == mine.shape and np.abs(page - mine).max() < 2e-3
+
+
+@needs_node
+def test_a_text_brings_no_code_along(tmp_path):
+    """Only equations of the page's own kinds go into a program: a text may come from anybody."""
+    bad = ["# length 2\nmid(t-0)*(5cos48)`;fetch('//x');`", "# length 2\nmid(t-0)*(5cos48)\nfetch(1)", "# length 2\nmid(t-0)*(${alert(1)}cos48)", "0.5*sin(2*pi*440*t)", "# name `x`\n"]
+    in_the_page(tmp_path, "const out=JSON.parse(args[1]).map((t)=>{try{return PEN.program(t).code}catch(e){return e.message}});fs.writeFileSync(args[0],JSON.stringify(out));return {L:[0],R:[0]}",
+                str(tmp_path / "out.json"), json.dumps(bad))
+    assert set(json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))) == {"Dollchan can take the text of a song. Put in a song first."}
 
 
 @needs_node

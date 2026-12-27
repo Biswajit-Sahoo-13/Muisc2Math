@@ -120,7 +120,9 @@ runs locally in Python.
   renderer; `src/beat_match.py` grades them and must stay independent of it
 - `src/m2m_file.py`, `src/m2m_codec.py` — the `.m2m` container and bit coder
 - `site/home/band.js` — a song's six parts and its beats, for the website
-- `src/score_text.py` — songs as text, one sound on each line (`.m2m` kind `T`)
+- `src/score_text.py` — songs as text, one sound on each line (`.m2m` kind `T`). The page saves
+  a `.txt` as a program for dollchan.net/bytebeat (`PEN.program` in `site/home/pen.js`), and
+  `inside()` gets the plain text back out of it, on both sides
 - `extension/` — the MV3 popup (see `extension/README.md`;
   `tests/test_extension_static.py` pins its contract with the server;
   roadmap: `docs/EXTENSION_ROADMAP.md`)

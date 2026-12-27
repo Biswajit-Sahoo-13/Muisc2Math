@@ -43,6 +43,7 @@ _BEND = 0.5 - 0.5 * np.cos(math.pi * np.arange(1025) / 1024)
 _START = re.compile(r"^(mid|side)\(t-([\d.]+(?:e-?\d+)?)\)\*\(")
 _WAVE = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+))\*?(?:cos\(?(\d+\.?\d*)\)?|e\^\((\d+\.?\d*)i\))")
 _UNIT = re.compile(r"^#\s*mid\(u\)\s*=\s*([\d.]+(?:e-?\d+)?)\*", re.I | re.M)
+_PROGRAM = re.compile(r"^const song = `\r?\n", re.M)
 
 
 def _moment(s: str) -> Dict[str, Any]:
@@ -60,8 +61,24 @@ def _moment(s: str) -> Dict[str, Any]:
                 f=np.array([q[1] or q[2] for q in found], float))
 
 
+def inside(text: str) -> str:
+    """The plain text of a song that the page saved as a program.
+
+    A saved ``.txt`` can be pasted into dollchan.net/bytebeat, a player that is
+    not ours, as it is: comments with ``//``, the lines between two backticks,
+    and the code that adds them up. Any other text comes back unchanged.
+    """
+    m = _PROGRAM.search(text[:5000])
+    if not m:
+        return text
+    head = ["#" + q[2:] for q in text[:m.start()].splitlines() if q.startswith("//") and not q.startswith("// To hear this text")]
+    end = text.find("\n`", m.end() - 1)
+    return "\n".join(head) + "\n" + (text[m.end():end] if end >= 0 else text[m.end():]) + "\n"
+
+
 def read(text: str) -> Tuple[List[Dict[str, Any]], float, str]:
     """``(lines, seconds, name)``; raises ``ValueError`` for anything but the forms above."""
+    text = inside(text)
     lines: List[Dict[str, Any]] = []
     for raw in text.splitlines():
         s = re.sub(r"\s+", "", raw)
@@ -139,6 +156,7 @@ def _moments(lines: List[Dict[str, Any]], unit: float, y: np.ndarray) -> None:
 
 def render(text: str) -> Tuple[np.ndarray, int]:
     """The text as stereo sound."""
+    text = inside(text)
     lines, seconds, _ = read(text)
     n = max(SR // 2, math.floor(seconds * SR + 0.5))
     y = np.zeros((n, 2))

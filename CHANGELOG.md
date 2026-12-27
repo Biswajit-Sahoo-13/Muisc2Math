@@ -29,6 +29,10 @@
 - Songs as text (`.m2m` kind `T`, `src/score_text.py`): the whole song, one moment on each
   line, or a short version with one decaying wave or burst of noise on each line. The
   website writes them, and `m2m unpack` plays them.
+- Open in Dollchan: a song's equations play in dollchan.net/bytebeat, a player that is not
+  ours. A saved `.txt` is a program for it, and the website and `src/score_text.py` read the
+  same file.
+- Levels says how many waves an `.m2m` file holds, and how many bits each one takes.
 - Noise from a single equation: white noise, rain and ocean waves.
 
 ### Fixed
@@ -45,6 +49,7 @@
   3.1 MB. It now uses the engine's ear model, and no quality is offered that would be
   bigger than the original.
 - A YouTube link failed when YouTube turned the first request away. The engine asks again.
+- The website's pointer and its trail were dark on the dark parts of the page.
 - Titles of YouTube videos in other scripts, such as Korean or Hindi, came out as question marks.
 - A hostile website could point its own name at your computer and make the engine fetch videos.
 
