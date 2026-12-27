@@ -310,15 +310,104 @@ const PEN = (() => {
   /* a formula may run over several lines: a line that starts with an operator, or open brackets, goes on */
   function linesOf(text) { const out = []; for (const raw of text.split(/\r?\n/)) { const q = raw.trim(); if (!q || q.startsWith("#") || q.startsWith("//")) continue; if (START.test(q)) { out.push(q); continue; } const p = out.at(-1), open = p ? (p.match(/\(/g) || []).length > (p.match(/\)/g) || []).length : false; if (p !== undefined && (open || /^[+*\/)%^]/.test(q) || /[-+*\/(,=]$/.test(p))) out[out.length - 1] = p + " " + q; else out.push(q); } return out; }
   function sheet(text, limit = SR * 240, say) {
-    const told = /^#\s*length\s+([\d.]+)/im.exec(text), title = /^#\s*name\s+(.+)$/im.exec(text), quick = [], slow = [], many = []; for (const q of linesOf(text)) { if (START.test(q)) { many.push(q); continue; } const l = read(q); l ? quick.push(l) : slow.push(q); } if (!quick.length && !slow.length && !many.length) throw new Error("There is no equation in this text."); if (slow.length > 400) throw new Error("This text does not look like equations.");
+    text = inside(text); const told = /^#\s*length\s+([\d.]+)/im.exec(text), title = /^#\s*name\s+(.+)$/im.exec(text), quick = [], slow = [], many = []; for (const q of linesOf(text)) { if (START.test(q)) { many.push(q); continue; } const l = read(q); l ? quick.push(l) : slow.push(q); } if (!quick.length && !slow.length && !many.length) throw new Error("There is no equation in this text."); if (slow.length > 400) throw new Error("This text does not look like equations.");
     const last = quick.reduce((m, l) => Math.max(m, l.t1), many.reduce((m, q) => Math.max(m, 0.07 + (+/t-([\d.]+)/.exec(q)?.[1] || 0)), 0)), loop = !told && slow.length > 0, n = Math.min(limit, Math.max(SR / 2, Math.round((told ? +told[1] : loop ? Math.max(706560 / SR, last) : last + 0.3) * SR))), L = new Float32Array(n), R = new Float32Array(n), BEAT = 22080, white = hiss(20, 20000);
     const waves = many.length ? hear(many, +(/^#\s*mid\(u\)\s*=\s*([\d.]+(?:e-?\d+)?)\*/im.exec(text)?.[1] || 0.0003), L, R, say) : 0; quick.forEach((l, i) => { (l.lo ? rush : ring)(L, R, l); if (say && !(i & 1023)) say(i / quick.length); });
     if (slow.length) { const y = new Float64Array(n); slow.forEach((q, j) => { let grain = white; const toks = tidy(q), at = toks.indexOf("noise"); if (at >= 0) { const a = +toks[at + 2], b = +toks[at + 4]; if (!(b > a)) throw new Error("Write noise as noise(1000,4000): from one pitch to a higher one."); grain = hiss(a, b); toks.splice(at, 6, "rnd"); } const f = toks.some((t) => /^(i|re|im|arg|conj)$/.test(t)) ? complex(toks) : (() => { const g = CORE.compile(toks.join(" ")); return (t, u, r, s) => g(t, u, s, 440, 1, TAU * 440 * t, r, BEAT / SR, t * SR / BEAT); })(); for (let i = 0; i < n; i++) { const b = i / BEAT, s = Math.floor(b), v = f(i / SR, b - s, grain[i & (HISS - 1)], s); if (v === v && v < 1e6 && v > -1e6) y[i] += v; } say?.((j + 1) / slow.length); });
       let mean = 0; for (const v of y) mean += v; mean /= n; let top = 0; for (let i = 0; i < n; i++) top = Math.max(top, Math.abs(y[i] -= mean)); if (top < 1e-7 && !quick.length && !many.length) throw new Error("This equation is silent: it never moves."); const g = quick.length || many.length ? 1 : top > 0.9 || top < 0.1 ? 0.6 / top : 1; for (let i = 0; i < n; i++) { L[i] += y[i] * g; R[i] += y[i] * g; } }
     let top = 0; for (let i = 0; i < n; i++) top = Math.max(top, Math.abs(L[i]), Math.abs(R[i])); if (top > 0.98) for (let i = 0; i < n; i++) { L[i] *= 0.95 / top; R[i] *= 0.95 / top; } return { L, R, name: title ? title[1].slice(0, 80) : "", count: quick.length + slow.length + many.length, waves };
   }
+  /* ================= program: the same lines for another player ================= */
+  /* dollchan.net/bytebeat plays JavaScript. In its Funcbeat mode the code runs once and gives back a function, and that one is asked for every sample:
+     t in seconds goes in, left and right come out. So a song's text becomes a program: its lines as they are, and the few that add them up.
+     A saved .txt is such a program, and sheet() reads it too. Only lines of our own kinds go in, so that a text from somebody else cannot bring code along */
+  const HOW = "// To hear this text, paste all of it in dollchan.net/bytebeat, with Funcbeat and 44100Hz. Or open it on the Music2Math page.", OURS = /^[\w\s.,+*()<>#^-]+$/, BAND = 1 << 16;
+  const ADD_MOMENTS = (unit, n, o) => `// ---- the rest of this text only adds up the lines above ----
+
+// the hill that opens and closes every moment
+const hill = u => ${unit}*sin(PI/2*sin(PI*(10.7666*u + 1/4))**2)
+
+// reads the lines. Pitches lie 44100/4096 = 10.7666 Hz apart and are written in whole Hz
+const moments = []
+for (const [, side, start, waves] of song.matchAll(/(mid|side)\\(t-([\\d.]+)\\)\\*\\((.*)\\)/g)) {
+  const w = [...waves.matchAll(/([-+]?[\\d.]+)(?:cos|e\\^\\()([\\d.]+)/g)], moment = moments[round(start*44100/2048)] ??= {}
+  moment[side] = {much: Float64Array.from(w, q => q[1]), pitch: Int32Array.from(w, q => 2*round(q[2]*4096/44100 - .5) + 1)}
+}
+
+// adds up the waves of one moment. COS is a table of the cosine, so that your computer stays cool
+const COS = Float64Array.from({length: 16384}, (_, i) => cos(2*PI*i/16384))
+function add(waves, now) {
+  let sum = 0
+  if (waves) for (let i = 0, {much, pitch} = waves; i < much.length; i++) sum += much[i]*COS[pitch[i]*now & 16383]
+  return sum
+}
+
+return t => {
+  t = t % (${n}/44100) + ${o ? `(${o} + .5)` : ".5"}/44100                // when it is over, it starts again
+  let mid = 0, side = 0
+  const last = floor(t*44100/2048 + .5)
+  for (const n of [last - 1, last]) if (moments[n]) {   // two moments overlap at any time
+    const u = t - n*2048/44100, now = 88200*u + 16384.000001
+    mid += hill(u)*add(moments[n].mid, now)
+    side += hill(u)*add(moments[n].side, now)
+  }
+  return [mid + side, mid - side]                       // left and right
+}
+`, ADD_SOUNDS = (n, o) => `// ---- the rest of this text only adds up the lines above ----
+
+// reads the lines: how loud, how fast it fades, its pitch, when it starts and ends, and its place between left and right
+const sounds = [], hiss = {}
+for (const line of song.trim().split("\\n")) {
+  const n = line.match(/-?[\\d.]+(?:e-?\\d+)?/g).map(Number), noise = line.includes("noise"), arrow = line.startsWith("re(")
+  const [start, end, pan = 0] = n.slice(noise || arrow ? 5 : 7), turn = arrow ? n[2] : 2*PI*n[4], phase = arrow ? n[4] : n[6]
+  const soft = noise ? .002 : turn < 660*PI ? .012 : turn < 2700*PI ? .005 : .003
+  const sound = {much: n[0], grow: n[1], start, end, pan, turn, phase, soft, grains: noise && (hiss[[n[3], n[4]]] ??= grains(n[3], n[4]))}
+  for (let i = max(0, floor(start*10 - .1)); i <= end*10 + .1; i++) (sounds[i] ??= []).push(sound)
+}
+
+// noise between two pitches: ${NOISE} waves that start anywhere
+function grains(low, high) {
+  const COS = Float64Array.from({length: ${BAND}}, (_, i) => cos(2*PI*i/${BAND})), out = new Float64Array(${BAND})
+  for (let j = 0; j < ${NOISE}; j++) {
+    const luck = abs(sin(j*12.9898 + low)*43758.5453) % 1, pitch = round((low + (high - low)*(j + luck)/${NOISE})*${BAND}/44100), first = floor(luck*7919*${BAND}) % ${BAND}
+    for (let i = 0; i < ${BAND}; i++) out[i] += COS[pitch*i + first & ${BAND - 1}]*sqrt(2/${NOISE})
+  }
+  return out
+}
+
+// opens and closes a sound without a click
+const rise = x => x >= 1 ? 1 : x <= 0 ? 0 : sin(PI/2*x)**2
+
+return t => {
+  t = t % (${n}/44100)${o ? ` + ${o}/44100` : ""}                                // when it is over, it starts again
+  let left = 0, right = 0
+  for (const s of sounds[floor(t*10)] || []) {
+    const u = t - s.start, open = rise(u/s.soft + .5)*rise((s.end - t)/s.soft + .5)
+    if (!open) continue
+    const v = open*s.much*exp(s.grow*u)*(s.grains ? s.grains[round(t*44100) & ${BAND - 1}] : cos(s.turn*u + s.phase))
+    left += v*(1 - s.pan)
+    right += v*(1 + s.pan)
+  }
+  return [left, right]
+}
+`, NOISE = 240;
+  /* `from`: the second to start at. `room`: how many characters of equations may go in; a part that is cut off goes round and round */
+  function program(text, from = 0, room = Infinity) {
+    text = inside(text); const plain = /^#\s*length\s+([\d.]+)/im.exec(text), rows = [], head = []; let at = 0; const no = () => { throw new Error("Dollchan can take the text of a song. Put in a song first."); };
+    while (at < text.length) { let e = text.indexOf("\n", at); if (e < 0) e = text.length; const q = text.slice(at, e).trim(); at = e + 1; if (!q) continue; if (q.startsWith("#") || q.startsWith("//")) { if (!rows.length) head.push("//" + q.replace(/^(#|\/\/)/, "").replace(/\s+/g, " ")); } else rows.push(q); }
+    if (!rows.length || !plain) no(); const many = START.test(rows[0]); if (!many && text.length > room) { const t0 = new Map(rows.map((q) => [q, read(q)?.t0 || 0])); rows.sort((p, q) => t0.get(p) - t0.get(q)); } const starts = rows.map((q) => { if (!OURS.test(q)) no(); if (many) { const m = START.test(q) && /^(?:re\()?(?:mid|side)\(t-([\d.]+)\)\*\(/.exec(q); return m ? Math.round(m[1] * SR / MOMENT) * MOMENT : no(); } const l = read(q); return l ? l.t0 * SR : no(); }), n = Math.round(plain[1] * SR);
+    /* a part starts at the wanted second, or so late that there is enough left to fill the room */
+    const sized = (a) => { let sum = 0, i = a; while (i < rows.length && sum + rows[i].length < room) sum += rows[i++].length + 1; return i; }; let a = 0, b = rows.length; if (sized(0) < b) { const last = (() => { let sum = 0, i = b; while (i > 0 && sum + rows[i - 1].length < room) sum += rows[--i].length + 1; return i; })(); while (a < last && starts[a] < from * SR) a++; if (many) while (a < last && starts[a] === starts[a - 1]) a++; b = Math.max(a + 2, sized(a)); if (many) while (b < rows.length && b > a + 2 && starts[b] === starts[b - 1]) b--; }
+    const all = a === 0 && b === rows.length, o = all ? 0 : Math.round(starts[a]), end = b === rows.length ? Math.max(n, o + MOMENT) : Math.round(starts[b]), size = all ? n : Math.max(MOMENT, end - o), unit = /^#\s*mid\(u\)\s*=\s*([\d.]+(?:e-?\d+)?)\*/im.exec(text)?.[1] || "0.0003";
+    return { code: `${HOW}\n${head.join("\n")}\nconst song = \`\n${(all ? rows : rows.slice(a, b)).join("\n")}\n\`\n\n${many ? ADD_MOMENTS(unit, size, o) : ADD_SOUNDS(size, o)}`, start: o / SR, secs: size / SR, all };
+  }
+  /* the plain text inside such a program; any other text stays as it is */
+  function inside(text) { const m = /^const song = `\r?\n/m.exec(text.slice(0, 5000)); if (!m) return text; const a = m.index + m[0].length, b = text.indexOf("\n`", a - 1); return `${text.slice(0, m.index).split(/\r?\n/).filter((q) => q.startsWith("//") && !q.startsWith(HOW.slice(0, 24))).map((q) => "#" + q.slice(2)).join("\n")}\n${text.slice(a, b < 0 ? undefined : b)}\n`; }
+  /* a link that opens the program with the mode and the rate already set: one byte for the mode, four for the rate, then the packed text. What stands after # stays in the browser */
+  async function link(code) { const z = await squeeze(new CompressionStream("deflate-raw"), new TextEncoder().encode(code)), b = new Uint8Array(5 + z.length); b[0] = 3; new DataView(b.buffer).setFloat32(1, SR, true); b.set(z, 5); let s = ""; for (let i = 0; i < b.length; i += 24000) s += btoa(String.fromCharCode(...b.subarray(i, i + 24000))); return "https://dollchan.net/bytebeat/#4" + s; }
+
   /* one file in a .zip, stored as it is; and the first .m2m or .txt out of any .zip */
   function zip(name, bytes) { const nm = new TextEncoder().encode(name), crc = crc32(bytes), h = (sig, more) => { const b = new Uint8Array(sig === 0x04034b50 ? 30 : 46), d = new DataView(b.buffer), o = sig === 0x04034b50 ? 4 : 6; d.setUint32(0, sig, true); if (o === 6) d.setUint16(4, 20, true); d.setUint16(o, 20, true); d.setUint16(o + 2, 0x800, true); d.setUint16(o + 8, 0x5b9a, true); d.setUint32(o + 10, crc, true); d.setUint32(o + 14, bytes.length, true); d.setUint32(o + 18, bytes.length, true); d.setUint16(o + 22, nm.length, true); return b; }, a = h(0x04034b50), c = h(0x02014b50), e = new Uint8Array(22), d = new DataView(e.buffer); d.setUint32(0, 0x06054b50, true); d.setUint16(8, 1, true); d.setUint16(10, 1, true); d.setUint32(12, c.length + nm.length, true); d.setUint32(16, a.length + nm.length + bytes.length, true); return new Blob([a, nm, bytes, c, nm, e]); }
   async function unzip(b) { const d = new DataView(b.buffer, b.byteOffset, b.byteLength); let e = b.length - 22; while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error("This .zip file is damaged."); let p = d.getUint32(e + 16, true); for (let i = 0; i < d.getUint16(e + 10, true); i++) { const how = d.getUint16(p + 10, true), size = d.getUint32(p + 20, true), l = d.getUint16(p + 28, true), name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + l)), at = d.getUint32(p + 42, true); if (/\.(m2m|txt)$/i.test(name) && !name.includes("__MACOSX")) { const s = at + 30 + d.getUint16(at + 26, true) + d.getUint16(at + 28, true), raw = b.slice(s, s + size); return { name: name.split("/").pop(), bytes: how ? await squeeze(new DecompressionStream("deflate-raw"), raw) : raw }; } p += 46 + l + d.getUint16(p + 30, true) + d.getUint16(p + 32, true); } throw new Error("There is no .m2m or .txt file in this .zip."); }
-  return { ear, waves, moments, lines, strike, sheet, seal, unseal, toComplex, toPlain, zip, unzip };
+  return { ear, waves, moments, lines, strike, sheet, program, inside, link, seal, unseal, toComplex, toPlain, zip, unzip };
 })();

@@ -33,7 +33,7 @@
   app.onTape = (st) => { if (st.data.live) { quit(); tape = null; press(); blank(""); return tell("The radio is still listening. The score starts when the tape is finished."); } if (!st.text) begin(st); };
   if (!fine) setInterval(() => { if (tape?.wait && box.value === shown && seen($("score"))) write(); }, 700);
 
-  const BUTTONS = ["writeit", "playit", "savem", "savet"].map($); let step = null; Deck.on("part", (v) => { if (typeof v === "number") step?.(v); });
+  const BUTTONS = ["writeit", "playit", "savem", "savet", "doll"].map($); let step = null; Deck.on("part", (v) => { if (typeof v === "number") step?.(v); });
   const work = async (what, job) => { if (busy) return; busy = true; if (what) { step = (v) => tell(`${what} ${Math.round(100 * v)}%`); step(0); } for (const b of BUTTONS) b.disabled = true; try { await job(); } catch (e) { tell(e.message); } busy = false; step = null; for (const b of BUTTONS) b.disabled = false; };
   $("writeit").onclick = () => {
     if (tape && app.now()?.data.P === tape.P) { if (writing) return tell("It is being written."); if (!tape[kind]) blank(tape.title); return write(); }
@@ -47,7 +47,16 @@
   }
   const play = () => work("Reading it:", hear); $("playit").onclick = play;
   $("tapeit").onclick = () => app.back() ? tell("You are hearing the tape again.") : tell("There is no other tape in the radio.");
-  $("savet").onclick = () => { const t = text(); app.keep(`${app.clean(name) || "score"}.txt`, t, (m) => tell(m.startsWith("Saved") && t.length > 1e6 ? `${m} ${size(t.length)} of equations, for reading. To send the song, save the .m2m: it is far smaller.` : m)); };
+  /* the text of a song is saved as a program: this page reads it, and Dollchan plays it as it is */
+  $("savet").onclick = () => work("", async () => { const t = text(), p = await Deck.calc("program", t).catch(() => null), data = p ? p.code : t; await app.keep(`${app.clean(name) || "score"}.txt`, data, (m) => tell(m.startsWith("Saved") && p ? `${m} ${size(data.length)} of equations. Dollchan plays it too: paste all of it there, with Funcbeat and 44100Hz.${data.length > 1e6 ? " To send the song, save the .m2m: it is far smaller." : ""}` : m)); });
+  /* somebody else's player, which gets nothing but the equations. The link takes as many as fit in a link, from where the tape is or else from the loudest part, and all of them are copied */
+  const loudest = (P, secs) => { const step = Deck.SR, sums = []; for (let i = 0; i < P[0].length; i += step) { let e = 0; for (let j = i; j < Math.min(P[0].length, i + step); j += 5) e += P[0][j] ** 2 + P[1][j] ** 2; sums.push(e); } let best = 0, at = 0; for (let i = 0; i + secs <= sums.length; i++) { let e = 0; for (let j = 0; j < secs; j++) e += sums[i + j]; if (e > best * 1.02) { best = e; at = i; } } return at; };
+  let packed = null; const CTRL = /mac|iphone|ipad/i.test(navigator.platform || "") ? "\u2318" : "Ctrl+", clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  $("doll").onclick = () => work("", async () => {
+    const t = text(); if (packed?.t !== t) { tell("Packing the equations for Dollchan\u2026"); const now = app.now?.(), P = now?.data?.P || tape?.P, from = now && Deck.time > 3 ? Deck.time : P ? loudest(P, 8) : 0; packed = { t, ...(await Deck.calc("dollchan", t, from)) }; }
+    const p = packed, copied = !p.all && fine && !!(await navigator.clipboard?.writeText(p.code).then(() => true, () => false)), w = window.open(p.url, "_blank"); if (!w) return tell("Your browser stopped the new tab. Press the key again, or allow it in the address bar."); w.opener = null;
+    tell(`Dollchan is open with ${p.all ? "your whole song" : `${Math.round(p.secs)} seconds of your song, from ${clock(p.start)}`}. Press its play key.${copied ? ` For all of it, click into the text there and press ${CTRL}A, then ${CTRL}V: it is copied already.` : ""} It is not our player, and it gets nothing but these equations.`);
+  });
   /* a short text is packed as it is. A whole song is packed as waves: the same sums, many times smaller than their text */
   $("savem").onclick = () => work("", async () => {
     const st = app.now(), t = text(); if (st && same() && tape?.whole && plain === tape.whole.text && st.data.P === tape.P) return app.pack(st, tell);
@@ -61,7 +70,7 @@
   };
   box.addEventListener("input", count); box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) play(); });
   /* paste anywhere: a file goes in the radio, a link is fetched, equations go on the sheet and play */
-  addEventListener("paste", (e) => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const f = e.clipboardData?.files[0]; if (f) return app.load(f); const t = (e.clipboardData?.getData("text/plain") || "").trim(); if (/^(https?:\/\/|www\.|youtu)\S+$/i.test(t)) { e.preventDefault(); app.link?.(t); return; } if (t.length > 3 && /[=*^+()\/]/.test(t) && /[a-z0-9]/i.test(t)) { e.preventDefault(); $("score").scrollIntoView(); show(t); play(); } });
+  addEventListener("paste", (e) => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const f = e.clipboardData?.files[0]; if (f) return app.load(f); const t = (e.clipboardData?.getData("text/plain") || "").trim(); if (/^(https?:\/\/|www\.|youtu)\S+$/i.test(t)) { e.preventDefault(); app.link?.(t); return; } if (t.length > 3 && /[=*^+()\/]/.test(t) && /[a-z0-9]/i.test(t)) { e.preventDefault(); $("score").scrollIntoView(); show(PEN.inside(t)); play(); } });
   show(`# Every line is one sound, and they are added up. t is in seconds.
 0.6*exp(-7*mod(t,0.5))*sin(2*pi*(48*mod(t,0.5)+5*(1-exp(-28*mod(t,0.5)))))
 0.16*exp(-45*mod(t+0.25,0.5))*noise(6000,14000)
