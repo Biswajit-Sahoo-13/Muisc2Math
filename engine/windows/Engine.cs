@@ -484,7 +484,7 @@ namespace Music2Math
             says.Bounds = new Rectangle(28, 116, 444, 206);
             says.Text = "The radio's web page may not read YouTube. This small program does it for the page, on your own computer.\r\n\r\n"
                 + "Set it up, and it\r\n"
-                + (need ? "   \u2022  gets yt-dlp, the free program that reads YouTube\r\n       (about 18 MB, from github.com/yt-dlp)\r\n" : "   \u2022  uses the yt-dlp that is already on this computer\r\n")
+                + (need ? "   \u2022  gets yt-dlp, the free program that reads YouTube\r\n       (about 23 MB, from github.com/yt-dlp)\r\n" : "   \u2022  uses the yt-dlp that is already on this computer\r\n")
                 + "   \u2022  lets the radio's page start it; your browser asks first\r\n   \u2022  appears in Windows' list of apps, where you can remove it\r\n\r\n"
                 + "YouTube allows copies only with permission: use it for your own videos and for free ones.";
             Controls.Add(says);

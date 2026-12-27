@@ -2,20 +2,20 @@
    YouTube link goes to the free engine on the visitor's own computer, which fetches it
    in the background; the page finds that engine by itself when it served the page, and
    asks before it looks for it from the public one.
-   Without an engine the radio can still listen along: the video opens in a small window,
+   Without an engine the radio can listen along instead, and the visitor chooses: the video opens in a small window,
    the browser asks, and the sound of that one tab becomes waves as it comes in. */
 {
-  const { $, fine, app } = Kit, form = $("link"), url = $("url"), air = $("air"), go = $("go"), undo = $("undo"), alt = $("alt"), get = $("get"), WIN = /win/i.test(navigator.userAgentData?.platform || navigator.platform || ""), { SR, N } = Deck, MOST = 240, LOUD = 0.002;
+  const { $, fine, app } = Kit, form = $("link"), url = $("url"), air = $("air"), go = $("go"), undo = $("undo"), ways = $("ways"), WIN = /win/i.test(navigator.userAgentData?.platform || navigator.platform || ""), { SR, N } = Deck, MOST = 240, LOUD = 0.002;
   const FILES = /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav|mp4|m4v|mov|webm|m2m|txt|zip)$/i, can = () => !!navigator.mediaDevices?.getDisplayMedia && !!navigator.mediaDevices.getSupportedConstraints().suppressLocalAudioPlayback;
   /* the key says what it does next, and the glass explains it */
-  const KEYS = { idle: go.innerHTML, busy: "Wait", ask: "Use my engine", open: "Listen", air: "Stop", done: "New link" }, HELP = {
-    idle: "Paste a YouTube link, or a link to a sound file, and press the arrow. Your engine fetches it in the background.", busy: "One moment. You can go on using the radio.", ask: "", open: "Your browser shows a list. Pick the video there, leave its sound on, and press Share.",
+  const KEYS = { idle: go.innerHTML, busy: "Wait", open: "Listen", air: "Stop", done: "New link" }, HELP = {
+    idle: "Paste a YouTube link, or a link to a sound file, and press the arrow.", busy: "One moment. You can go on using the radio.", open: "Your browser shows a list. Pick the video there, leave its sound on, and press Share.",
     air: "You hear the video through its waves. Turn the big knob while it plays. Stop puts it on the tape.", done: "Press Play to hear it again, or write it down in the score. Press here for another link.",
   };
-  const HOW = WIN ? "New here? Press Get it, and open that file once. Then press Use my engine, and say yes when your browser asks." : "How to get the engine is at the end of this page. When you have it, press Use my engine, and say yes when your browser asks.";
   let mode = "idle", now = null, on = null, told = 0, last = 0, mine = null, clear = 0;
-  /* two ways to choose from leave no room for words beside the heading: then the glass says them */
-  const show = (m, text = "", offer = false) => { mode = m; get.hidden = !offer || !WIN; if (m === "ask") HELP.ask = text; air.classList.toggle("unseen", m === "ask"); url.hidden = m !== "idle"; air.hidden = m === "idle"; undo.hidden = m !== "open" && m !== "ask"; alt.hidden = m !== "ask" || !can(); air.textContent = text; go.innerHTML = KEYS[m]; go.classList.toggle("main", m === "open" || m === "ask"); go.classList.toggle("wide", m !== "idle"); go.disabled = m === "busy" || (m === "open" && !can()); go.setAttribute("aria-label", m === "idle" ? "Open the link" : KEYS[m]); app.tips.link = HELP[m]; if (m === "ask" || form.matches(":hover,:focus-within")) app.explain(HELP[m]); clearTimeout(clear); if (m === "air") clear = setTimeout(() => app.explain(""), 5000); };
+  const show = (m, text = "") => { mode = m; ways.hidden = true; url.hidden = m !== "idle"; air.hidden = m === "idle"; undo.hidden = m !== "open"; air.textContent = text; go.innerHTML = KEYS[m]; go.classList.toggle("main", m === "open"); go.classList.toggle("wide", m !== "idle"); go.disabled = m === "busy" || (m === "open" && !can()); go.setAttribute("aria-label", m === "idle" ? "Open the link" : KEYS[m]); app.tips.link = HELP[m]; if (form.matches(":hover,:focus-within")) app.explain(HELP[m]); clearTimeout(clear); if (m === "air") clear = setTimeout(() => app.explain(""), 5000); };
+  /* a YouTube link, and no engine that is known: the visitor chooses how. `why` is what went wrong, if anything did */
+  const choose = (why = "") => { show("idle"); $("why").textContent = why || "YouTube gives its sound to no website. There are two ways to hear it here:"; ways.hidden = false; ways.focus({ preventScroll: true }); };
   const wrong = (t) => { url.setCustomValidity(t); url.reportValidity(); };
 
   /* YouTube writes one video in many ways; all of them become the plain page of that video */
@@ -33,15 +33,15 @@
     while (!j && performance.now() - t0 < 20000) { air.textContent = `Starting your engine\u2026 ${Math.round((performance.now() - t0) / 1000)} s`; await pause(500); j = await find(1500); } f.remove(); return j;
   }
   async function fetched(q, asking) {
-    show("busy", "Looking for your engine\u2026"); const j = await rouse(asking); if (!j) return show("ask", `I cannot reach your engine. ${HOW}`, true); if (!j.links) return show("ask", "Your engine needs yt-dlp to read YouTube. Install it with: pip install yt-dlp"); try { localStorage.setItem(KEY, "1"); } catch { /* private window */ }
+    show("busy", "Looking for your engine\u2026"); const j = await rouse(asking); if (!j) return choose("I cannot reach the program on this computer. Is it set up? You can also listen along:"); if (!j.links) return choose("Your engine needs yt-dlp to read YouTube. Install it with: pip install yt-dlp"); try { localStorage.setItem(KEY, "1"); } catch { /* private window */ }
     const t0 = performance.now(), tick = setInterval(() => { air.textContent = `Your engine is fetching it, ${Math.round((performance.now() - t0) / 1000)} s`; }, 500); air.textContent = "Your engine is fetching it\u2026";
     try {
       const r = await near("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: q.url }) }); if (!r.ok) throw new Error((await r.json()).error); const name = decodeURIComponent(r.headers.get("X-Song-Name") || "From YouTube").replace(/[\\/:*?"<>|]+/g, " ").trim(), b = await r.blob(), f = new File([b], `${name}.${/mp4/.test(b.type) ? "m4a" : "weba"}`, { type: b.type }); f.from = "YouTube";
       clearInterval(tick); air.textContent = "Turning it into waves\u2026"; await app.load(f); url.value = ""; show("idle"); app.explain("");
-    } catch (e) { show("ask", e.message || "That did not work. Try again."); } finally { clearInterval(tick); }
+    } catch (e) { choose(e.message || "That did not work. Try again."); } finally { clearInterval(tick); }
   }
   async function open(q) {
-    now = q; Deck.wake(); if (q.tube) return known() ? fetched(q) : show("ask", `YouTube gives its sound to no website, but your own computer can fetch it. ${HOW}`, true); if (q.file) { show("busy", "Fetching the file\u2026"); try { const r = await fetch(q.url); if (!r.ok) throw 0; await app.load(new File([await r.blob()], q.file)); url.value = ""; return show("idle"); } catch { url.value = ""; show("idle"); return wrong("That site keeps its files to itself. Download the file and drop it in the radio."); } }
+    now = q; Deck.wake(); if (q.tube) return known() ? fetched(q) : choose(); if (q.file) { show("busy", "Fetching the file\u2026"); try { const r = await fetch(q.url); if (!r.ok) throw 0; await app.load(new File([await r.blob()], q.file)); url.value = ""; return show("idle"); } catch { url.value = ""; show("idle"); return wrong("That site keeps its files to itself. Download the file and drop it in the radio."); } }
     return along(q);
   }
   function along(q) {
@@ -70,9 +70,12 @@
     const s = await Deck.calc("sound", l.slice(a = Math.max(0, a - 1500), b = Math.min(t.got * N, b + SR / 5)), r.slice(a, b)); mine = { ...s, name: t.name, size: 0 }; await app.put(mine, false); show("done", `${full ? "The tape is full: 4 minutes." : "On the tape."} Save it only if you may.`);
   }
 
-  form.onsubmit = (e) => { e.preventDefault(); if (mode === "air") return finish(); if (mode === "open") return listen(); if (mode === "ask") return fetched(now, true); if (mode === "done") { url.value = ""; show("idle"); return url.focus(); } const q = read(url.value); q ? open(q) : wrong("That is not a link. A YouTube link looks like youtube.com/watch?v=\u2026"); };
-  get.onclick = () => { HELP.ask = "Open the file you just got and press Set it up. Windows may say it does not know this program yet: then More info, and Run anyway. After that, press Use my engine."; app.tips.link = HELP.ask; app.explain(HELP.ask); };
-  url.oninput = () => url.setCustomValidity(""); undo.onclick = () => { show("idle"); url.focus(); url.select(); }; alt.onclick = () => along(now);
+  form.onsubmit = (e) => { e.preventDefault(); if (mode === "air") return finish(); if (mode === "open") return listen(); if (mode === "done") { url.value = ""; show("idle"); return url.focus(); } const q = read(url.value); q ? open(q) : wrong("That is not a link. A YouTube link looks like youtube.com/watch?v=\u2026"); };
+  if (!can()) { $("along").disabled = true; $("ways1").textContent = "Nothing to install, but it needs Chrome or Edge: this browser cannot hear another tab."; }
+  if (!WIN) { $("ways2").textContent = "The free engine fetches it quietly. On your system it needs Python: the four commands are at the end of this page."; const g = $("get"); g.textContent = "Show me"; g.removeAttribute("download"); g.href = "#encore"; }
+  $("get").addEventListener("click", () => { if (!WIN) return; $("ways2").textContent = "Open the file you just got and press Set it up. Windows may say it does not know it yet: More info, then Run anyway."; $("have").textContent = "It is set up"; });
+  $("along").onclick = () => along(now); $("have").onclick = () => fetched(now, true); $("shut").onclick = () => { show("idle"); url.focus(); }; ways.addEventListener("keydown", (e) => { if (e.key === "Escape") $("shut").click(); });
+  url.oninput = () => url.setCustomValidity(""); undo.onclick = () => { show("idle"); url.focus(); url.select(); };
   /* phones have no engine and cannot hear another tab, and inside another site the browser forbids both */
-  if (!fine || window !== window.top) form.remove(); else { show("idle"); app.link = (t) => { const q = read(t); if (!q || mode === "air") return false; url.value = t.trim(); scrollTo({ top: 0 }); open(q); return true; }; }
+  if (!fine || window !== window.top) { form.remove(); ways.remove(); } else { show("idle"); app.link = (t) => { const q = read(t); if (!q || mode === "air") return false; url.value = t.trim(); scrollTo({ top: 0 }); open(q); return true; }; }
 }

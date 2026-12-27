@@ -51,14 +51,19 @@ install. Scroll, and it opens to show how a song becomes waves.
   of what YouTube sends, or 0.3 MB if it only has to be recognised.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
-**YouTube links** need the engine on your own computer, because YouTube gives its sound to
-no website. Paste a link next to the heading, and it is fetched and turned into waves in the
-background.
+**YouTube links**: YouTube gives its sound to no website. Paste a link next to the heading,
+and the page lets you choose:
+
+- **Listen along**, with nothing to install: the video plays in a small window, you share its
+  sound in Chrome or Edge, and the radio takes it in. It lasts as long as the song.
+- **In the background**: the engine on your own computer fetches it in a few seconds.
+
+There are two engines to choose from:
 
 - **On Windows, without Python:** get
   [`Music2Math-engine.exe`](https://biswajit-sahoo-13.github.io/Muisc2Math/Music2Math-engine.exe)
   (110 KB), open it once and press *Set it up*. It gets [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-  (about 18 MB) from its own page, keeps it only if the fingerprint is the published one, and
+  (about 23 MB) from its own page, keeps it only if the fingerprint is the published one, and
   lets the radio's page start it from then on; your browser asks first. You remove it in Windows'
   list of apps. The program is not signed, so Windows warns the first time: *More info*, then
   *Run anyway*. Its source is one file, [`engine/windows/Engine.cs`](engine/windows/Engine.cs),

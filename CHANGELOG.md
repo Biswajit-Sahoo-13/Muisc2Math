@@ -17,6 +17,8 @@
   fetched and turned into waves in the background. The engine runs without a window
   (`src/engine.py`, or `start-radio.bat` on Windows), and the page can start it if you allow it. Without the engine the radio can listen to a shared browser
   tab. Links to sound files open directly.
+- Two ways to play a YouTube link, side by side on the page: listen along with nothing to
+  install, or let the engine fetch it in the background.
 - A small engine for Windows, for people without Python: `Music2Math-engine.exe` (110 KB,
   `engine/windows/`). It gets yt-dlp by itself, sits beside the clock, and Windows' list of
   apps removes it.
