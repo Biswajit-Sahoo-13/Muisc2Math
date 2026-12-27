@@ -33,6 +33,8 @@
   ours. A saved `.txt` is a program for it, and the website and `src/score_text.py` read the
   same file.
 - Levels says how many waves an `.m2m` file holds, and how many bits each one takes.
+- The score sits right below the radio, with Levels after it. It opens songs, `.m2m` and
+  `.txt` files, and goes back and forth between a song and its equations at the same moment.
 - Noise from a single equation: white noise, rain and ocean waves.
 
 ### Fixed
@@ -50,6 +52,8 @@
   bigger than the original.
 - A YouTube link failed when YouTube turned the first request away. The engine asks again.
 - The website's pointer and its trail were dark on the dark parts of the page.
+- Open in Dollchan did nothing while a song was still being written down, and Chrome blocked
+  it when copying the text took over five seconds. It is now a plain link, made ahead.
 - Titles of YouTube videos in other scripts, such as Korean or Hindi, came out as question marks.
 - A hostile website could point its own name at your computer and make the engine fetch videos.
 

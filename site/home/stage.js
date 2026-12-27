@@ -6,7 +6,7 @@
    and runs out as the strongest waves of the music playing now. Drawn with three.js. */
 {
   const { $, all, TAU, calm, fine, mix, clip, ease, spring, tape, gauge, dialFace, scaleFace, now: State } = Kit, SRC = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js", HASH = "sha512-dLxUelApnYxpLt6K2iomGngnHO83iUvZytA3YjDUCjT0HDOHKXnVYdf3hU4JjM8uEhxf9nD1/ey98U3t2vZ0qQ==";
-  const stage = $("radio"), view = $("film"), front = $("front"), panel = $("panel"), parts = all(".part"), tags = all(".tag"), adds = $("adds"), span = (p, a, b) => ease(clip((p - a) / (b - a)));
+  const stage = $("story"), pin = $("pin"), view = $("film"), front = $("front"), panel = $("panel"), parts = all(".part"), tags = all(".tag"), adds = $("adds"), span = (p, a, b) => ease(clip((p - a) / (b - a)));
   const LEAVE = 1.3, STORY = 5.2, ORANGE = "#e3683a", GREY = "#d7d4cd"; // screens of scrolling, and the two papers behind it all
   const WHEN = [[-1, -1, 0.12, 0.17], [0.23, 0.29, 0.44, 0.48], [0.5, 0.55, 0.66, 0.7], [0.74, 0.8, 2, 2]], TONES = ["#7d2f47", "#2a6b67", "#e3683a", "#e2a840", "#bf4a28", "#4e2a1c"];
   /* the ranges sound engineers usually name; the two highest are taken together */
@@ -163,14 +163,17 @@
     build(); let wait = 0; new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(build, 120); }).observe(panel); document.fonts?.ready.then(build); return draw;
   }
 
+  /* the radio stays in place under the sheets that slide over it. A control that is reached with the Tab key there brings the page back to it */
+  front.addEventListener("focusin", (e) => { if (!State.near && e.target.matches(":focus-visible")) scrollTo({ top: 0 }); });
+
   /* ---- the loop ---- */
   let draw = null, still = null; const flat = () => { still = document.createElement("div"); still.style.cssText = "position:absolute;right:6vw;top:24%;width:min(40vw,520px)"; still.innerHTML = tape("The band"); view.replaceWith(still); };
   const lib = document.createElement("script"); lib.src = SRC; lib.crossOrigin = "anonymous"; lib.integrity = HASH; lib.onerror = flat;
   lib.onload = () => { try { draw = world(); draw(0.9, 0.4, 0, 0.016); draw(0, 0, 0, 0.016); /* drawn once now, with everything in it, so that nothing has to be prepared while you scroll */ State.deep = true; document.documentElement.classList.add("deep"); } catch (e) { console.warn(e); draw = null; flat(); } }; document.body.append(lib);
   const go = (ms) => {
-    requestAnimationFrame(go); if (document.hidden) return; const now = ms / 1000, dt = Math.min(0.05, now - old), h = view.clientHeight || innerHeight, y = -stage.getBoundingClientRect().top; old = now; if (y > stage.offsetHeight) { State.near = false; return; } listen(dt);
+    requestAnimationFrame(go); if (document.hidden) return; const now = ms / 1000, dt = Math.min(0.05, now - old), h = view.clientHeight || innerHeight, y = -stage.getBoundingClientRect().top, again = !calm && y > -h && y < stage.offsetHeight; old = now; if (!again && scrollY >= h) { State.near = false; return; } front.classList.toggle("again", again); listen(dt);
     const q = calm ? 0 : clip(y / (LEAVE * h)), p = calm ? 0 : clip((y - LEAVE * h) / (STORY * h)), gone = goes(q); State.near = gone < 1;
-    if (!calm) { front.style.transform = gone ? `translateY(${-116 * gone}%)` : ""; front.style.visibility = gone < 1 ? "visible" : "hidden"; front.classList.toggle("away", q > 0.03); stage.style.background = `linear-gradient(${ORANGE} ${100 - 116 * gone}%,${GREY} 0) fixed`; if (still) still.style.opacity = gone; parts.forEach((e, i) => { const [a, b, d, f] = WHEN[i], o = span(p, a, b) * (1 - span(p, d, f)) * span(q, 0.8, 1); e.style.opacity = o; e.style.transform = `translateY(${(1 - o) * (p < d ? 34 : -34)}px)`; }); }
+    if (!calm) { front.style.transform = gone ? `translateY(${-116 * gone}%)` : ""; front.style.visibility = gone < 1 ? "visible" : "hidden"; front.classList.toggle("away", q > 0.03); pin.style.background = `linear-gradient(${ORANGE} ${100 - 116 * gone}%,${GREY} 0)`; if (still) still.style.opacity = gone; parts.forEach((e, i) => { const [a, b, d, f] = WHEN[i], o = span(p, a, b) * (1 - span(p, d, f)) * span(q, 0.8, 1); e.style.opacity = o; e.style.transform = `translateY(${(1 - o) * (p < d ? 34 : -34)}px)`; }); }
     draw?.(q, p, now, dt);
   }; requestAnimationFrame(go);
 }

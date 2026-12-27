@@ -40,7 +40,7 @@ install. Scroll, and it opens to show how a song becomes waves.
 
 - Drop in a song, an MP4 video, an `.m2m` file or a text of equations, and turn a
   knob to choose how many waves play.
-- Read your song as equations: all of it, 99.8% of its power, as lines like
+- Read your song as equations, right below the radio: all of it, 99.8% of its power, as lines like
   `mid(t-1.486077)*(812cos48-455cos59+312cos70)`, with `cos` or with `e` and `i`. Change a
   number and hear it. Or a short version with one line for each sound:
   `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
