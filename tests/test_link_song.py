@@ -43,7 +43,8 @@ def a_reader(monkeypatch, *errors):
         if len(asked) <= len(errors):
             return subprocess.CompletedProcess(line, 1, "", f"ERROR: [youtube] aqz-KE-bpKQ: {errors[len(asked) - 1]}\n")
         Path(line[line.index("-o") + 1].replace("%(ext)s", "webm")).write_bytes(b"sound")
-        return subprocess.CompletedProcess(line, 0, "A title\n", "")
+        Path(line[line.index("--print-to-file") + 2]).write_text("노래 – A title\n", encoding="utf-8")
+        return subprocess.CompletedProcess(line, 0, "", "")
 
     monkeypatch.setattr(link_song, "reader", lambda: "yt-dlp")
     monkeypatch.setattr(link_song, "_HELP", {"yt-dlp": ""})
@@ -53,7 +54,7 @@ def a_reader(monkeypatch, *errors):
 
 def test_youtube_is_asked_a_second_time_when_it_stumbles(monkeypatch):
     asked = a_reader(monkeypatch, "unable to download video data: HTTP Error 403: Forbidden")
-    assert link_song.fetch("https://youtu.be/aqz-KE-bpKQ") == (b"sound", "audio/webm", "A title") and len(asked) == 2
+    assert link_song.fetch("https://youtu.be/aqz-KE-bpKQ") == (b"sound", "audio/webm", "노래 – A title") and len(asked) == 2
 
 
 def test_a_video_that_is_gone_is_asked_for_once(monkeypatch):

@@ -17,6 +17,9 @@
   fetched and turned into waves in the background. The engine runs without a window
   (`src/engine.py`, or `start-radio.bat` on Windows), and the page can start it if you allow it. Without the engine the radio can listen to a shared browser
   tab. Links to sound files open directly.
+- A small engine for Windows, for people without Python: `Music2Math-engine.exe` (110 KB,
+  `engine/windows/`). It gets yt-dlp by itself, sits beside the clock, and Windows' list of
+  apps removes it.
 - The band plays your song: its players are the song's kick, clap, hats, bass, chords and
   melody, and its own rhythms follow the song's beat.
 - The score writes any song down by itself, and Levels measures the song that is playing.
@@ -40,6 +43,8 @@
   3.1 MB. It now uses the engine's ear model, and no quality is offered that would be
   bigger than the original.
 - A YouTube link failed when YouTube turned the first request away. The engine asks again.
+- Titles of YouTube videos in other scripts, such as Korean or Hindi, came out as question marks.
+- A hostile website could point its own name at your computer and make the engine fetch videos.
 
 ## 0.1.0
 

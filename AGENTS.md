@@ -50,6 +50,12 @@ runs locally in Python.
   its `music2math:` link without the user's yes. Without an engine the page can record a tab
   the visitor shares. Never fetch from YouTube on a public server, and never record its
   embedded player: YouTube's terms forbid both.
+- The same for people without Python: `engine/windows/Engine.cs`, one C# 5 file for the
+  `csc.exe` that is part of Windows. After changing it run `python tools/build_windows_engine.py`:
+  `site/home/Music2Math-engine.exe` is committed, and a test compares its fingerprint. It gives
+  the same answers as `src/res_server.py` on `/api/health`, `/api/link` and `/api/stop`; change one
+  and change the other (`tests/test_windows_engine.py`). It changes nothing in Windows before
+  somebody pressed *Set it up*: never do that for them.
 - Bytes against fidelity for every format: `python tools/size_report.py`
   (`--check` compares with the committed report).
 

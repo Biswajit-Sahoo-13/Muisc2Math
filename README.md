@@ -53,17 +53,28 @@ install. Scroll, and it opens to show how a song becomes waves.
 
 **YouTube links** need the engine on your own computer, because YouTube gives its sound to
 no website. Paste a link next to the heading, and it is fetched and turned into waves in the
-background:
+background.
 
-```bash
-pip install yt-dlp              # a separate program that reads YouTube
-python src/engine.py start      # starts the engine without a window and opens the radio
-```
+- **On Windows, without Python:** get
+  [`Music2Math-engine.exe`](https://biswajit-sahoo-13.github.io/Muisc2Math/Music2Math-engine.exe)
+  (110 KB), open it once and press *Set it up*. It gets [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+  (about 18 MB) from its own page, keeps it only if the fingerprint is the published one, and
+  lets the radio's page start it from then on; your browser asks first. You remove it in Windows'
+  list of apps. The program is not signed, so Windows warns the first time: *More info*, then
+  *Run anyway*. Its source is one file, [`engine/windows/Engine.cs`](engine/windows/Engine.cs),
+  and `python tools/build_windows_engine.py` builds it with the compiler that is part of Windows.
+- **With Python, on any system:**
 
-On Windows you can double-click `start-radio.bat` instead. The first time it asks whether the
-web page may start the engine by itself from then on; that registers `music2math:` links for
-your account, and `python src/engine.py forget` takes it back. The engine ends by itself after
-three hours without work, or with `python src/engine.py stop`.
+  ```bash
+  pip install yt-dlp              # a separate program that reads YouTube
+  python src/engine.py start      # starts the engine without a window and opens the radio
+  ```
+
+  On Windows, `start-radio.bat` does the same with a double-click. The first time it asks whether
+  the web page may start the engine by itself; that registers `music2math:` links for your
+  account, and `python src/engine.py forget` takes it back. `python src/engine.py stop` ends it.
+
+Either engine listens to your own computer only, and ends by itself after three hours without work.
 
 YouTube's terms allow copies only with permission: use it for your own videos and for free
 ones, such as Creative Commons.
@@ -1186,7 +1197,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **802 tests across 94 test files**:
+The repository contains a comprehensive automated test suite consisting of **835 tests across 95 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1342,7 +1353,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 802 tests across 94 modules spanning 10 architectural domains
+├── tests/                      # 835 tests across 95 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

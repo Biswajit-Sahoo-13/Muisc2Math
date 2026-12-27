@@ -44,10 +44,15 @@ def reader() -> Optional[str]:
     return shutil.which("yt-dlp")
 
 
+def _plain(path: Path) -> str:
+    """A path as yt-dlp wants it, where % begins a field."""
+    return str(path).replace("%", "%%")
+
+
 def command(program: str, video: str, folder: Path) -> List[str]:
     line = [program, "--ignore-config", "--no-playlist", "--no-progress", "--no-part", "--no-mtime", "--force-overwrites",
             "--max-filesize", f"{MOST_MB}M", "--match-filter", "!is_live", "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
-            "--print", "after_move:title", "-o", str(folder / "song.%(ext)s")]
+            "--print-to-file", "after_move:title", _plain(folder / "title.txt"), "-o", _plain(folder / "song") + ".%(ext)s"]
     node = shutil.which("node")
     if node and "--js-runtimes" in _help(program):                          # five times faster with it
         line += ["--js-runtimes", f"node:{node}"]
@@ -67,7 +72,7 @@ def _help(program: str) -> str:
 
 
 # a second try changes nothing about these
-_FINAL = re.compile(r"unavailable|not available|private|removed|terminated|sign in|members|copyright|country|is live|too long", re.I)
+_FINAL = re.compile(r"unavailable|(?<!format is )not available|private|removed|terminated|sign in|members|copyright|country|is live|too long", re.I)
 
 
 def fetch(link: str, timeout: float = 240.0) -> Tuple[bytes, str, str]:
@@ -89,10 +94,11 @@ def _once(program: str, video: str, timeout: float) -> Tuple[bytes, str, str]:
             run = subprocess.run(command(program, video, Path(folder)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **_QUIET)
         except subprocess.TimeoutExpired:
             raise RuntimeError("YouTube took too long to answer; try again") from None
-        files = [p for p in Path(folder).iterdir() if p.is_file() and p.stat().st_size > 0]
+        files = [p for p in Path(folder).glob("song.*") if p.is_file() and p.stat().st_size > 0]
         if not files:
             errors = [line for line in run.stderr.splitlines() if line.startswith("ERROR")]
             why = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{11}:\s*)?", "", errors[-1]) if errors else f"the video is live, or longer than about an hour ({MOST_MB} MB)"
             raise RuntimeError(f"YouTube said: {why.split('. ')[0].strip()[:200]}")
-        title = (run.stdout.strip().splitlines() or ["From YouTube"])[-1].strip()[:120] or "From YouTube"
+        name = Path(folder) / "title.txt"                                    # in UTF-8 for every script; what yt-dlp prints depends on the computer
+        title = (name.read_text(encoding="utf-8", errors="replace").strip() if name.exists() else "")[:120].strip() or "From YouTube"
         return files[0].read_bytes(), _KINDS.get(files[0].suffix.lower(), "application/octet-stream"), title

@@ -41,6 +41,7 @@ import base64
 import io
 import json
 import mimetypes
+import re
 import threading
 import time
 import wave
@@ -88,6 +89,7 @@ _OVERRIDE_KEYS = {
 
 JOB_LOCK = threading.Lock()
 LINK_LOCK = threading.Lock()
+_HERE = re.compile(r"(localhost|\[[0-9a-f:]+\]|\d+(\.\d+){3})(:\d+)?", re.I)
 RADIO = "https://biswajit-sahoo-13.github.io"      # the public page may ask for a link too, after the browser asked its user
 
 
@@ -431,7 +433,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _link(self) -> None:
         """The sound of a YouTube video. Any page that happens to be open must not make this computer fetch things."""
-        origin, own = self.headers.get("Origin") or "", f"http://{self.headers.get('Host') or ''}"
+        origin, host = self.headers.get("Origin") or "", self.headers.get("Host") or ""
+        own = f"http://{host}" if _HERE.fullmatch(host) else ""              # a website can point its own name at this computer, but not a number
         if origin not in ("", own, RADIO) and not origin.startswith("chrome-extension://"):
             self._json(403, {"ok": False, "error": "this page may not use the engine"})
             return
