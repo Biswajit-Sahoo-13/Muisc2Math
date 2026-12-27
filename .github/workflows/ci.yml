@@ -225,7 +225,7 @@ jobs:
           from pathlib import Path
           s = Path("PROJECT_BUNDLE.md").read_text(encoding="utf-8")
           files = re.findall(r"^## File \d+: `([^`]+)`", s, re.M)
-          assert len(files) == 10, f"expected 10 files, got {len(files)}"
+          assert len(files) == 11, f"expected 11 files, got {len(files)}"
           for f in files:
               assert f in s, f"bundle does not mention {f}"
           assert "What this project does" in s, "bundle lost its header"

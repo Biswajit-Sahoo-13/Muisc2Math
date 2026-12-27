@@ -37,6 +37,10 @@
   `.txt` files, and goes back and forth between a song and its equations at the same moment.
 - Noise from a single equation: white noise, rain and ocean waves.
 
+### Changed
+- The README is a front page now. Its long technical part is `docs/ENGINE.md`, and the website
+  has `docs/RADIO.md`.
+
 ### Fixed
 - Stems mode saved fewer equations than it had rendered (D13).
 - Exact mode was not bit-exact (D14).

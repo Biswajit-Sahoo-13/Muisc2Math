@@ -1,0 +1,19 @@
+name: Something is wrong
+description: A song that sounds wrong, or something that does not work
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where?
+      description: "For example: the website in Chrome on Windows 11, or m2m beat on Linux"
+  - type: input
+    id: song
+    attributes:
+      label: Which song or file?
+      description: The name is enough. Please do not upload songs that are not yours.

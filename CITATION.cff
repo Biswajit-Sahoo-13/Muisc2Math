@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: If you use this project in your work, please cite it like this.
+title: "Music2Math: songs as equations"
+type: software
+authors:
+  - family-names: Sahoo
+    given-names: Biswajit
+    affiliation: KIIT Bhubaneswar
+repository-code: https://github.com/Biswajit-Sahoo-13/Muisc2Math
+url: https://biswajit-sahoo-13.github.io/Muisc2Math/
+license: MIT
+keywords:
+  - audio
+  - music
+  - equations
+  - signal processing
+  - bytebeat

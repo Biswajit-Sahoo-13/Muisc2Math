@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Guidance for AI coding agents working in this repository. Human-readable
-context: `README.md`. Deep context: `GLOSSARY.md` (domain vocabulary),
+context: `README.md` (short on purpose; the long part is `docs/ENGINE.md`, the
+website is `docs/RADIO.md`). Deep context: `GLOSSARY.md` (domain vocabulary),
 `docs/`, and `PROJECT_BUNDLE.md` (generated — run
 `python tools/build_project_bundle.py`; it is not tracked).
 

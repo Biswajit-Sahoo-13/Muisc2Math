@@ -13,8 +13,11 @@ ZIP = ROOT / "PROJECT_BUNDLE.zip"
 
 FILES = [
     ("README.md",
-     "Start here. What the project is, the measured results, the honest limits, "
-     "the quickstart and the CLI reference."),
+     "Start here. What the project is, what it can and cannot do, and the "
+     "quickstart."),
+    ("docs/ENGINE.md",
+     "The engine in detail: the mathematics, the measured results, the honest "
+     "limits and the CLI reference."),
     ("docs/math_model.md",
      "The equation model: what a partial is, how envelopes, glides, notes and "
      "transients are expressed, and how the renderer evaluates them."),
@@ -113,14 +116,14 @@ the total recovery. The acceptance gate everyone suspected was worth +0.034.
 
 ## 3. How to read this bundle
 
-Read in order. The first three files are self-contained: the README states the
-project and its results, `math_model.md` states the mathematics, and
+Read in order. The first four files are self-contained: the README states the
+project, `ENGINE.md` its engine and results, `math_model.md` the mathematics, and
 `res_evidence.py` shows the stage that everything downstream depends on. The
 `src/` files then follow the pipeline in execution order. `main.py` is last
 because it is a reference of capabilities, not a place to start.
 
 If you only have room for part of it, take: **README.md**, then
-**docs/math_model.md**, then **src/res_evidence.py** and **src/res_bank.py**.
+**docs/ENGINE.md**, then **docs/math_model.md**, then **src/res_evidence.py** and **src/res_bank.py**.
 That is enough to explain the concept and the two hardest parts of the engine.
 
 ---
