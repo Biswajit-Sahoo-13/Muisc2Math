@@ -65,14 +65,14 @@
     if (st.song && !st.data) { call("No song yet. Put one in."); Deck.setBase(null); if (was === STATIONS[0]) park(); return show(); }
     if (st.src && !st.data) { call(`Finding ${st.name}\u2026`); try { st.data = await Deck.calc("equation", st.src, st.name === "White noise" ? 0.28 : 0.55); } catch (e) { return call(e.message); } }
     if (my !== ask) return; if (st === STATIONS[0]) { Deck.setBase(null); if (parked) for (const id of parked) { cart(id).on = 1; Deck.plug(id, true); } parked = null; } else { if (was === STATIONS[0] || !parked) park(); Deck.setBase(st.data); }
-    call(st.title || st.name, true); $("save").hidden = !st.song || !st.data; show(); wrote = -1;
+    call(st.title || st.name, true); $("save").hidden = !st.song || !st.data || !!st.data.live; show(); wrote = -1;
   }
   const near = (v) => STATIONS.reduce((a, b) => Math.abs(b.at - v) < Math.abs(a.at - v) ? b : a), named = (s) => { if (s === station && !(s.song && !s.data)) call(s.title || s.name, true); };
   $("tune").oninput = () => { tuned = +$("tune").value; const s = near(tuned), d = Math.abs(s.at - tuned); Deck.detune(clip((d - 2.5) / 4)); $("tune").setAttribute("aria-valuetext", d < 3 ? s.name : "between stations"); if (d < 5) go(s); else call("Between stations"); if (d < 3) named(s); };
   $("tune").onchange = () => { const s = near(tuned); $("tune").value = tuned = s.at; Deck.detune(0); go(s); named(s); }; const tuneTo = (v) => { tuned = v; $("tune").onchange(); };
   /* the tape in the radio is a recording or a text; `kept` remembers the last recording */
   let tapeSong = null; const clean = (t) => (t || "").replace(/[^\w\- ]+/g, "").trim().slice(0, 60);
-  async function put(s) { const st = STATIONS[5]; Object.assign(st, { data: s, title: s.name, full: s.full || null, size: s.size, text: s.text || "" }); if (!s.text) { if (tapeSong?.film && tapeSong.film !== s.film) URL.revokeObjectURL(tapeSong.film); tapeSong = s; } screen(s.film); station = null; $("tune").value = tuned = st.at; Deck.detune(0); await go(st); offer(st); await Deck.play(); }
+  async function put(s, start = true) { const st = STATIONS[5]; Object.assign(st, { data: s, title: s.name, full: s.full || null, size: s.size, text: s.text || "" }); if (!s.text && !s.live) { if (tapeSong?.film && tapeSong.film !== s.film) URL.revokeObjectURL(tapeSong.film); tapeSong = s; } screen(s.film); station = null; $("tune").value = tuned = st.at; Deck.detune(0); await go(st); if (!s.live) offer(st); if (start) await Deck.play(); }
   /* a video plays along in the glass, without its own sound */
   function screen(url) { if (State.film?.src === url) return; State.film?.remove(); State.film = null; if (!url) return; const v = document.createElement("video"); v.src = url; v.muted = v.playsInline = true; v.preload = "auto"; v.setAttribute("aria-hidden", "true"); $("glass").prepend(v); State.film = v; }
   /* a small drift is caught up by running a little faster or slower; only a big one jumps, aimed ahead by the time a jump takes */
@@ -85,14 +85,14 @@
     try { const s = await Deck.read(file); await put(s); if (s.text) Kit.app.onText?.(s.text, s.name); $("note").textContent = s.cut ? `The first ${Math.round(s.P[0].length / Deck.SR / 60 * 10) / 10} minutes. Put in another` : "Put in another song"; } catch (e) { call(e.message); } winding = 0;
   }
   /* what is playing, as plain sound: the song, or the band with the players that are in */
-  function source() { const st = station; if (st?.data && !st.text) return { l: st.data.P[0], r: st.data.P[1], name: st.title || st.name }; if (st?.text && tapeSong) return { l: tapeSong.P[0], r: tapeSong.P[1], name: tapeSong.name }; const l = new Float32Array(Deck.LEN), r = new Float32Array(Deck.LEN); for (const c of CARTS) { const P = (c.on || parked?.includes(c.id)) && Deck.carts.get(c.id).P; if (P) for (let i = 0; i < l.length; i++) { l[i] += P[0][i]; r[i] += P[1][i]; } } return { l, r, name: "The band" }; }
+  function source() { const st = station, on = st?.data?.live && st.data; if (on) return { l: on.P[0].slice(0, on.got * Deck.N), r: on.P[1].slice(0, on.got * Deck.N), name: st.title }; if (st?.data && !st.text) return { l: st.data.P[0], r: st.data.P[1], name: st.title || st.name }; if (st?.text && tapeSong) return { l: tapeSong.P[0], r: tapeSong.P[1], name: tapeSong.name }; const l = new Float32Array(Deck.LEN), r = new Float32Array(Deck.LEN); for (const c of CARTS) { const P = (c.on || parked?.includes(c.id)) && Deck.carts.get(c.id).P; if (P) for (let i = 0; i < l.length; i++) { l[i] += P[0][i]; r[i] += P[1][i]; } } return { l, r, name: "The band" }; }
   /* files go straight to the disk; inside claude.ai the viewer is asked, and .m2m travels in a .zip */
   const shelf = window !== window.top ? Promise.resolve(window.claude?.use?.("downloads")).catch(() => null) : null;
   async function keep(name, data, say) {
     if (!shelf) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); return say(`Saved ${name}.`); }
     const d = await Promise.race([shelf, new Promise((r) => setTimeout(r, 4000))]); if (!d) return say("Files cannot be saved from this view. Open the page on its own and try again."); const packed = /\.m2m$/.test(name); try { await d.save({ filename: packed ? name.replace(/m2m$/, "zip") : name, data: packed ? PEN.zip(name, data) : new Blob([data]) }); say(packed ? `Saved. The .zip holds ${name}; the radio opens it as it is.` : `Saved ${name}.`); } catch (e) { say(e.code === "declined" ? "Not saved." : "This file could not be saved here."); }
   }
-  Kit.app = { put, load, source, keep, clean, back() { if (tapeSong) { put(tapeSong); return true; } if (station !== STATIONS[0]) { tuneTo(9); Deck.play(); return true; } return false; } };
+  Kit.app = { put, load, source, keep, clean, tips: TIPS, explain, home() { tapeSong ? put(tapeSong, false) : tuneTo(9); }, back() { if (tapeSong) { put(tapeSong); return true; } if (station !== STATIONS[0]) { tuneTo(9); Deck.play(); return true; } return false; } };
   $("file").onchange = () => { if ($("file").files[0]) load($("file").files[0]); $("file").value = ""; }; $("open").onclick = () => $("file").click();
   let over = 0; const lift = (v) => document.body.classList.toggle("over", v); addEventListener("dragenter", () => { over++; lift(true); }); addEventListener("dragleave", () => { if (--over <= 0) lift(false); }); addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); over = 0; lift(false); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
 

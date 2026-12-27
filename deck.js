@@ -34,10 +34,12 @@ const Deck = (() => {
   const now = () => quiet ? Math.max(0, Math.floor((performance.now() - quiet) / 1000 * SR)) : playing ? Math.max(0, Math.floor((ctx.currentTime - t0 - (ctx.outputLatency || 0)) * SR)) : Math.max(0, done * N - 6 * N);
   function preview() { if (playing || quiet) return; const a = at, b = beatAt; held = null; for (let i = 0; i < 9; i++) block(); at = a; beatAt = b; held = null; }
   function feed() {
-    const ahead = document.hidden ? 2.4 : 0.16;
+    /* a tape that is still recording cannot be read ahead: it plays a little behind, also in a hidden tab */
+    const on = base?.live ? base : null, ahead = on ? 0.09 : document.hidden ? 2.4 : 0.16, many = on ? 1 : 2; if (on && t0 + done * N / SR < ctx.currentTime) t0 = ctx.currentTime + 0.02 - done * N / SR;
     while (t0 + done * N / SR < ctx.currentTime + ahead) {
-      const start = done; block(); block(); const b = ctx.createBuffer(2, 2 * N, SR), p = (start * N) & MASK, s = ctx.createBufferSource();
-      for (let c = 0; c < 2; c++) { b.copyToChannel(ring[c].subarray(p, p + N), c, 0); const q = (p + N) & MASK; b.copyToChannel(ring[c].subarray(q, q + N), c, N); }
+      if (on && at + (held ? 1 : 2) > on.ready) break;
+      const start = done, b = ctx.createBuffer(2, many * N, SR), s = ctx.createBufferSource();
+      for (let i = 0; i < many; i++) { block(); const p = ((start + i) * N) & MASK; for (let c = 0; c < 2; c++) b.copyToChannel(ring[c].subarray(p, p + N), c, i * N); }
       s.buffer = b; s.connect(master); s.start(t0 + start * N / SR); live.push(s); s.onended = () => live.shift();
     }
   }
@@ -47,7 +49,9 @@ const Deck = (() => {
     const b = ctx.createBuffer(1, SR * 2, SR), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) { const v = Math.sin(12.9898 * i) * 43758.5453; x[i] = 0.16 * (2 * (v - Math.floor(v)) - 1); }
     const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; hiss = ctx.createGain(); hiss.gain.value = 0; s.connect(hiss).connect(ctx.destination); s.start();
   }
-  const level = () => master && master.gain.setTargetAtTime(playing ? volume * (1 - shift) : 0, ctx.currentTime, 0.02);
+  const level = () => master && master.gain.setTargetAtTime(playing && !base?.mute ? volume * (1 - shift) : 0, ctx.currentTime, 0.02);
+  /* the ear: collects the sound of another tab in blocks, on the sound thread */
+  const EAR = `registerProcessor("ear", class extends AudioWorkletProcessor { constructor() { super(); this.n = 0; this.fresh(); this.port.onmessage = () => { this.off = true; }; } fresh() { this.b = [new Float32Array(${N}), new Float32Array(${N})]; } process([[l, r = l]]) { if (l) { this.b[0].set(l, this.n); this.b[1].set(r, this.n); } if ((this.n += 128) >= ${N}) { this.port.postMessage(this.b, this.b.map((x) => x.buffer)); this.fresh(); this.n = 0; } return !this.off; } })`; let ears = null;
   const api = {
     SR, N, LEN, calc, carts, on: (k, f) => ((hear[k] = hear[k] || []).push(f), api), get playing() { return playing; }, get alive() { return playing || !!quiet; }, get pos() { const n = api.note; return n ? n.q * N + now() % N : 0; }, get waves() { return waves; }, get base() { return base; },
     get note() { return notes[Math.floor(now() / N) & 63]; }, get step() { const n = api.note; return n ? Math.floor((n.q * N + now() % N) / BEAT * 4) % 16 : 0; },
@@ -64,7 +68,13 @@ const Deck = (() => {
     toggle: () => playing ? api.stop() : api.play(), seek(s) { const b = Math.floor(Math.max(0, Math.min(s, api.length - 0.2)) * SR / N); if (base) at = b; else at = beatAt = b; preview(); },
     setWaves(k) { waves = Math.max(1, Math.min(N, Math.round(k))); preview(); tell("waves", waves); }, setVolume(v) { volume = v; level(); }, setBypass(v) { bypass = v ? 1 : 0; preview(); },
     setTone(f) { for (let k = 0; k < N; k++) tone[k] = 10 ** (f((k + 0.5) * SR / (2 * N)) / 20); preview(); },
-    setBase(s) { base = s; at = 0; preview(); tell("base", s); }, addCart(id, on) { carts.set(id, { on: on ? 1 : 0, g: on ? 1 : 0, C: null, P: null }); }, plug(id, v) { carts.get(id).on = v ? 1 : 0; preview(); }, fill(id, s) { Object.assign(carts.get(id), { C: s.C, P: s.P }); preview(); },
+    setBase(s) { const was = quiet; if (was) api.idle(false); base = s; at = 0; preview(); if (was) api.idle(true); level(); tell("base", s); },
+    /* a new tape that fills with the sound of `track`; "heard" is told for each block, and `end` lets go of the other tab */
+    async record(track, seconds) {
+      await api.wake(); ears ||= ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([EAR], { type: "text/javascript" }))); await ears;
+      const t = DSP.blank(seconds), src = ctx.createMediaStreamSource(new MediaStream([track])), ear = new AudioWorkletNode(ctx, "ear", { channelCount: 2, channelCountMode: "explicit" }); src.connect(ear).connect(ctx.destination);
+      ear.port.onmessage = ({ data }) => { if (DSP.grow(t, ...data)) { if (playing && base === t) feed(); tell("heard", t); } }; t.end = () => { ear.port.onmessage = null; ear.port.postMessage(0); src.disconnect(); ear.disconnect(); track.stop(); }; return t;
+    }, addCart(id, on) { carts.set(id, { on: on ? 1 : 0, g: on ? 1 : 0, C: null, P: null }); }, plug(id, v) { carts.get(id).on = v ? 1 : 0; preview(); }, fill(id, s) { Object.assign(carts.get(id), { C: s.C, P: s.P }); preview(); },
     /* between two stations: more hiss, less music */
     detune(v) { shift = v; power(); level(); hiss.gain.setTargetAtTime(playing ? v * volume : 0, ctx.currentTime, 0.03); },
     /* a song, a video, an .m2m file or a text of equations, also inside a .zip */

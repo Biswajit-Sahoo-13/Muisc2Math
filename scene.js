@@ -40,7 +40,7 @@
   function levels(now, dt) { if (!seen($("g1"))) { nextAt = now + 2.6; return; } if (auto && now > nextAt) { nextAt = now + 3.6; set((level + 1) % LEVELS.length); } const l = LEVELS[level], shake = Deck.alive && Deck.note ? (Deck.note.zone[0] ** 3) * 0.006 : 0; meter($("g1"), sizeAt.to(l.mb / 16, dt) + shake, G1); meter($("g2"), keepAt.to(l.keep / 100, dt) + shake, G2); }
 
   /* ---- call and response: each line is a string, drawn from the equation of a plucked string ---- */
-  const calls = $("calls"), rows = all("#qa article"), NOTES = [392, 329.63, 293.66, 261.63, 220], strings = rows.map((r, i) => ({ r, f: NOTES[i], plucks: [] })), WAY = 5; let beat = -1;
+  const calls = $("calls"), rows = all("#qa article"), NOTES = [392, 329.63, 293.66, 261.63, 220, 196], strings = rows.map((r, i) => ({ r, f: NOTES[i], plucks: [] })), WAY = 5; let beat = -1;
   const pluck = (s, at, a, sound = true) => { if (calm) return; s.plucks.push({ p: Math.max(0.06, Math.min(0.94, at)), a, t: performance.now() }); if (s.plucks.length > 4) s.plucks.shift(); if (sound) Deck.pluck(s.f, 0.06 + 0.16 * Math.min(1, Math.abs(a) / 45)); };
   /* cross a string to pluck it, or take hold of it, pull and let go */
   let lastY = null, held = null; const lineOf = (s) => s.r.getBoundingClientRect().top, hold = (e) => { held.p = Math.max(0.04, Math.min(0.96, e.clientX / innerWidth)); held.d = Math.max(-95, Math.min(95, e.clientY - lineOf(held.s))); };
