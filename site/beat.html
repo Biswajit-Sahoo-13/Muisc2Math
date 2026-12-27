@@ -606,11 +606,13 @@ const W_TABLES = () => {
 };
 function unpackWave(p) {
   const d = new DataView(p.buffer, p.byteOffset, p.byteLength), channels = d.getUint8(1), len = d.getUint16(8, true);
-  if (d.getUint8(0) !== 1 || channels < 1 || channels > 2) throw new Error("This file was made by a newer version.");
+  const version = d.getUint8(0); if (version < 1 || version > 2 || channels < 1 || channels > 2) throw new Error("This file was made by a newer version.");
+  /* version 2 is two streams: the waves up to 16 kHz, and what lies above, mirrored */
+  const at = 10 + len, cut = version === 2 ? at + 4 + d.getUint32(at, true) : p.length;
   const n = d.getUint32(2, true), meta = JSON.parse(new TextDecoder().decode(p.subarray(10, 10 + len)));
   if (n > 44100 * 3600 * 2) throw new Error("This song is too long for the page.");
   const bpm = +meta.bpm, drops = (Array.isArray(meta.drops) ? meta.drops : []).map(Number).filter((t) => t >= 0 && t * 44100 < n).slice(0, 50);
-  return { format: "m2m-wave", name: String(meta.name || "").slice(0, 200), sr: 44100, n, channels, gain: d.getUint16(6, true) / 65535, bpm: bpm > 20 && bpm < 400 ? bpm : null, drops, payload: p.slice(10 + len) };
+  return { format: "m2m-wave", name: String(meta.name || "").slice(0, 200), sr: 44100, n, channels, gain: d.getUint16(6, true) / 65535, bpm: bpm > 20 && bpm < 400 ? bpm : null, drops, payload: p.slice(version === 2 ? at + 4 : at, cut), high: version === 2 ? p.slice(cut) : null };
 }
 /* Orthonormal DCT-IV through a complex FFT of half the size. */
 function cosineSum(N) {
@@ -791,9 +793,11 @@ function renderWave(song, onProgress) {
     if (onProgress && a / total > told + 0.02) { told = a / total; onProgress(told); }
   }
   emit(held);
+  if (song.bare) return { left: L, right: R };
+  if (song.high) { const h = renderWave({ ...song, payload: song.high, high: null, bare: true }); for (let i = 0; i < n; i++) { const s = i & 1 ? -1 : 1; L[i] += s * h.left[i]; if (R !== L) R[i] += s * h.right[i]; } }
   // ---- the volume: one steady setting, and a smooth dip where a peak would still go over
-  const count = Math.ceil(n / W_RIDE), pad = 2 * W_REACH + 1, need = new Float64Array(count + 2 * pad).fill(1); let over = false;
-  for (let c = 0; c < count; c++) { let p = 0; for (let i = c * W_RIDE, e = Math.min(n, i + W_RIDE); i < e; i++) p = Math.max(p, Math.abs(L[i] *= song.gain), R === L ? 0 : Math.abs(R[i] *= song.gain)); if (p > CEILING) { over = true; need[c + pad] = CEILING / p; } }
+  const peak = song.high ? 1 : CEILING, count = Math.ceil(n / W_RIDE), pad = 2 * W_REACH + 1, need = new Float64Array(count + 2 * pad).fill(1); let over = false;
+  for (let c = 0; c < count; c++) { let p = 0; for (let i = c * W_RIDE, e = Math.min(n, i + W_RIDE); i < e; i++) p = Math.max(p, Math.abs(L[i] *= song.gain), R === L ? 0 : Math.abs(R[i] *= song.gain)); if (p > peak) { over = true; need[c + pad] = peak / p; } }
   if (over) {
     const w = Array.from({ length: pad }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 1) / (pad + 1))), all = w.reduce((s, v) => s + v, 0), low = new Float64Array(count + 2 * W_REACH), dip = new Float64Array(count);
     for (let i = 0; i < low.length; i++) { let m = 1; for (let j = 0; j < pad + 2; j++) m = Math.min(m, need[i + j]); low[i] = m; }

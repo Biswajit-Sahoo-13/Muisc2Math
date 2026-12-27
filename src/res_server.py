@@ -14,6 +14,9 @@ endpoints.
 - ``GET /api/presets`` - the preset registry (src/res_presets.py), so
   clients render engine presets as data instead of keeping local copies.
 - ``GET /beat`` - the beat-equation player (``site/beat.html``).
+- ``POST /api/link`` - ``{"url": ...}`` of a YouTube video in; its sound out, fetched
+  by yt-dlp when that is installed. Only for this server's pages, the public radio
+  and the extension.
 - ``POST /api/beat`` - raw WAV bytes in; the song's beat equations out, as
   base64 ``.m2m`` plus a report measured from the two sounds
   (:mod:`src.beat_equation`, :mod:`src.beat_match`). Query: ``name``,
@@ -40,13 +43,16 @@ import json
 import mimetypes
 import threading
 import time
+import urllib.request
 import wave
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from typing import Any, Dict
 
+from src import link_song
 from src.res_presets import (
     DEFAULT_PRESET,
     public_registry,
@@ -82,6 +88,8 @@ _OVERRIDE_KEYS = {
 }
 
 JOB_LOCK = threading.Lock()
+LINK_LOCK = threading.Lock()
+RADIO = "https://biswajit-sahoo-13.github.io"      # the public page may ask for a link too, after the browser asked its user
 
 
 def _clamp(name: str, value: float, lo: float, hi: float) -> float:
@@ -324,6 +332,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self) -> None:  # noqa: N802 - http.server naming
         self.send_response(204)
         self._cors()
+        self.send_header("Access-Control-Allow-Private-Network", "true")
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
@@ -347,7 +356,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._bytes(200, target.read_bytes(), ctype or "application/octet-stream")
                 return
         if path == "/api/health":
-            self._json(200, {"ok": True, "engine": "m2m-res"})
+            self._json(200, {"ok": True, "engine": "m2m-res", "links": link_song.reader() is not None})
             return
         if path == "/api/presets":
             self._json(200, public_registry())
@@ -365,6 +374,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
+        if parsed.path == "/api/link":
+            self._link()
+            return
         if parsed.path not in ("/api/recreate", "/api/graphs", "/api/beat"):
             self._json(404, {"ok": False, "error": "not found"})
             return
@@ -410,13 +422,64 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             JOB_LOCK.release()
 
+    def _link(self) -> None:
+        """The sound of a YouTube video. Any page that happens to be open must not make this computer fetch things."""
+        origin, own = self.headers.get("Origin") or "", f"http://{self.headers.get('Host') or ''}"
+        if origin not in ("", own, RADIO) and not origin.startswith("chrome-extension://"):
+            self._json(403, {"ok": False, "error": "this page may not use the engine"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 4096:
+                raise ValueError
+            url = json.loads(self.rfile.read(length).decode("utf-8"))["url"]
+            link_song.video_id(url)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self._json(400, {"ok": False, "error": "This is not a link to a YouTube video."})
+            return
+        if not LINK_LOCK.acquire(blocking=False):
+            self._json(409, {"ok": False, "error": "The engine is still fetching another link."})
+            return
+        try:
+            data, kind, title = link_song.fetch(url)
+        except Exception as exc:  # the engine must never crash the server
+            self._json(502, {"ok": False, "error": f"{exc}."})
+            return
+        finally:
+            LINK_LOCK.release()
+        self.send_response(200)
+        self._cors()
+        self.send_header("Access-Control-Expose-Headers", "X-Song-Name")
+        self.send_header("X-Song-Name", quote(title))
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, fmt: str, *args: Any) -> None:
         print(f"[res-server] {self.address_string()} {fmt % args}", flush=True)
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
-    """Run the API server until Ctrl-C. One job at a time, localhost by default."""
+def _answers(port: int) -> bool:
+    """Is this server already running here? (Windows lets two programs share a port.)"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:
+            return json.loads(r.read()).get("engine") == "m2m-res"
+    except (OSError, ValueError):
+        return False
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765, show: bool = False) -> None:
+    """Run the API server until Ctrl-C. One job at a time, localhost by default. ``show`` opens the radio in the browser."""
+    page = f"http://127.0.0.1:{port}/site/home/index.html"
+    if show and _answers(port):                                              # a second double-click
+        print(f"[res-server] already running, opening {page}")
+        webbrowser.open(page)
+        return
     httpd = ThreadingHTTPServer((host, port), _Handler)
+    if show:
+        threading.Timer(0.6, webbrowser.open, [page]).start()
+    print(f"[res-server]   radio    : {page}")
     print(f"[res-server] M2M Studio & RES API on http://{host}:{port}")
     print("[res-server]   web ui   : http://%s:%d/" % (host, port))
     print("[res-server]   beats    : http://%s:%d/beat  (a song as equations, and the player)" % (host, port))

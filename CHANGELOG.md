@@ -13,8 +13,14 @@
   equations while they play, and `tools/build_beat_page.py` to put songs on one page.
 - [The radio](https://biswajit-sahoo-13.github.io/Muisc2Math/) (`site/home/`): a website that plays a song from its waves, opens to
   show how that works, takes videos, and saves `.m2m` files in the page.
-- The radio listens to another browser tab: paste a YouTube link, and its sound becomes
-  waves while it plays. Links to sound files open directly.
+- YouTube links in the radio: with the engine running on your computer (`m2m serve --open`,
+  or `start-radio.bat` on Windows) and yt-dlp installed, a pasted link is fetched and turned
+  into waves in the background. Without the engine the radio can listen to a shared browser
+  tab. Links to sound files open directly.
+- The band plays your song: its players are the song's kick, clap, hats, bass, chords and
+  melody, and its own rhythms follow the song's beat.
+- The score writes any song down by itself, and Levels measures the song that is playing.
+- Clear files: `--quality clear` and `studio`, up to 22 kHz (wave format version 2).
 - Songs as text (`.m2m` kind `T`, `src/score_text.py`): one decaying wave or
   burst of noise on each line. The website writes them, and `m2m unpack` plays them.
 - Noise from a single equation: white noise, rain and ocean waves.
@@ -26,6 +32,8 @@
 - Loud songs were distorted by an overload stage (D16).
 - Clean high tones could come back as noise (D17).
 - Sounds shorter than 0.07 seconds could crash Python (D18).
+- The website sent recordings through a limiter, and its files stopped at 16 kHz.
+- The first song put in the radio did not start at its beginning.
 
 ## 0.1.0
 

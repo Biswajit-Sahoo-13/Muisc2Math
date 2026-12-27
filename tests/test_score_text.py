@@ -28,7 +28,7 @@ def in_the_page(tmp_path: Path, code: str, *args: str) -> np.ndarray:
     """Runs ``code`` with the website's CORE, PEN and DSP; it writes ``args[0]`` and returns ``{L, R}``."""
     run = tmp_path / "run.cjs"
     run.write_text("const fs=require('fs'),[,,home,out,...args]=process.argv,"
-                   "{CORE,PEN,DSP}=new Function(['core','pen','dsp'].map((f)=>fs.readFileSync(home+'/'+f+'.js','utf8')).join('\\n')+'return {CORE,PEN,DSP}')();"
+                   "{CORE,PEN,DSP}=new Function(['core','pen','band','dsp'].map((f)=>fs.readFileSync(home+'/'+f+'.js','utf8')).join('\\n')+'return {CORE,PEN,DSP}')();"
                    "(async()=>{const {L,R}=await (async()=>{" + code + "})();const y=new Float32Array(2*L.length);"
                    "L.forEach((v,i)=>{y[2*i]=v;y[2*i+1]=R[i]});fs.writeFileSync(out,Buffer.from(y.buffer))})()", encoding="utf-8")
     subprocess.run([NODE, str(run), str(HOME), str(tmp_path / "page.f32"), *args], check=True, timeout=60)

@@ -41,6 +41,7 @@ from scipy.signal import butter, sosfiltfilt
 
 FORMAT = "m2m-wave"
 VERSION = 1
+FULL = 2                         # version 2: a second stream holds what lies above TOP
 SR = 44100
 SIZES = (4096, 2048, 1024, 512, 256, 128)
 UNIT = 17                       # level index v stands for 2^(v/4 - UNIT): steps of 1.5 dB
@@ -53,7 +54,8 @@ RIDE, RIDE_REACH = 64, 8        # volume control: samples per cell, cells to eac
 LIFT = 0.8                      # share of the dropped waves' power given to the kept ones
 FILL = np.array([0.0, 0.14, 0.26, 0.40])        # noise in the gaps between waves, RMS in steps
 # Allowed noise against the masking threshold, in dB. Lower is better and larger.
-QUALITY = {"small": 4.0, "good": -1.0, "best": -6.0}
+QUALITY = {"small": 4.0, "good": -1.0, "best": -6.0, "clear": -26.0, "studio": -38.0}
+WIDE = -12.0                     # dB; from here on the file is version 2, up to 22 kHz
 
 
 # ------------------------------------------------------------ integer tables
@@ -849,6 +851,35 @@ def encode(y: np.ndarray, quality: Any = "best", meta: Optional[Dict[str, Any]] 
     n, chans = y.shape
     full = np.zeros((max(1, -(-n // SIZES[0])) * SIZES[0], chans), np.float32)
     full[:n] = y
+    body, out, blocks, stats, above = _write(full, gdb, say, gdb <= WIDE)
+    if gdb <= WIDE:
+        say("Writing the highest part")
+        high, extra, _, more, _ = _write(_mirror(above), gdb + 10.0, lambda text: None, False)
+        out, stats, body = out + _mirror(extra), stats + more, struct.pack("<I", len(body)) + body + high
+    out = out[:n]
+    peak = float(np.abs(out).max()) if n else 0.0
+    # A loud master is turned down as a whole, as streaming services do. Riding
+    # only catches the last half dB, or it would pump on every beat.
+    gain = min(65535, int(65535 * 1.05 / peak)) if peak > 1.05 else 65535
+    text = json.dumps(meta or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = struct.pack(_HEAD, FULL if gdb <= WIDE else VERSION, chans, n, gain, len(text)) + text + body
+    seconds = max(n / SR, 1e-9)
+    return payload, ride(out * np.float32(gain / 65535), 1.0 if gdb <= WIDE else CEILING), {
+        "blocks": blocks, "waves": int(stats[1]), "kbps": 8 * len(payload) / seconds / 1000,
+        "side_kbps": 8 * stats[0] / seconds / 1000, "gain": gain / 65535}
+
+
+def _mirror(y: np.ndarray) -> np.ndarray:
+    """The spectrum upside down: 22 kHz becomes 0 and 16 kHz becomes 6. Twice is the same sound."""
+    y = y.copy()
+    y[1::2] *= -1
+    return y
+
+
+def _write(full: np.ndarray, gdb: float, say: Callable[[str], None], above: bool
+           ) -> Tuple[bytes, np.ndarray, int, np.ndarray, Optional[np.ndarray]]:
+    """One stream: ``(bits, what a receiver hears, blocks, counts, the sound above TOP)``."""
+    chans = full.shape[1]
     say("Listening")
     ear = _Ear(full)
     high = sosfiltfilt(butter(4, 3500, "highpass", fs=SR, output="sos"), full, axis=0)
@@ -880,17 +911,15 @@ def encode(y: np.ndarray, quality: Any = "best", meta: Optional[Dict[str, Any]] 
     r, end = st[3], int(st[3][3])
     data[end:end + 4] = np.frombuffer(struct.pack(">I", int(r[1])), np.uint8)     # any value inside the last interval
     body = bytes(data[:end + 4])
-    out = _rebuild(waves, texture, plan, shape, n)
-    peak = float(np.abs(out).max()) if n else 0.0
-    # A loud master is turned down as a whole, as streaming services do. Riding
-    # only catches the last half dB, or it would pump on every beat.
-    gain = min(65535, int(65535 * 1.05 / peak)) if peak > 1.05 else 65535
-    text = json.dumps(meta or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    payload = struct.pack(_HEAD, VERSION, chans, n, gain, len(text)) + text + body
-    seconds = max(n / SR, 1e-9)
-    return payload, ride(out * np.float32(gain / 65535)), {
-        "blocks": len(plan), "waves": int(stats[1]), "kbps": 8 * len(payload) / seconds / 1000,
-        "side_kbps": 8 * stats[0] / seconds / 1000, "gain": gain / 65535}
+    rest = None
+    if above:
+        rest = forward(x, bounds)
+        for a, si in zip(bounds[:-1], plan):
+            rest[a:a + EDGE[si, COUNT[si]]] = 0
+        rest = inverse(rest, bounds)
+        if chans == 2:
+            rest = np.stack([rest[:, 0] + rest[:, 1], rest[:, 0] - rest[:, 1]], 1) * np.float32(math.sqrt(0.5))
+    return body, _rebuild(waves, texture, plan, shape, len(full)), len(plan), stats, rest
 
 
 def read_head(payload: bytes) -> Dict[str, Any]:
@@ -899,21 +928,28 @@ def read_head(payload: bytes) -> Dict[str, Any]:
     if len(payload) < size:
         raise ValueError("this wave file is cut short")
     version, chans, n, gain, length = struct.unpack(_HEAD, payload[:size])
-    if version != VERSION or chans not in (1, 2):
+    if version not in (VERSION, FULL) or chans not in (1, 2):
         raise ValueError(f"this wave file needs a newer reader (version {version})")
     meta = json.loads(payload[size:size + length].decode("utf-8"))
+    body = payload[size + length:]
+    high = b""
+    if version == FULL:
+        cut = 4 + struct.unpack("<I", body[:4])[0] if len(body) >= 4 else 4
+        body, high = body[4:cut], body[cut:]
     return {"format": FORMAT, "v": version, "sr": SR, "n": n, "channels": chans, "gain": gain / 65535,
-            "name": str(meta.get("name", "")), "meta": meta, "_body": payload[size + length:]}
+            "name": str(meta.get("name", "")), "meta": meta, "_body": body, "_high": high}
 
 
-def _read(payload: bytes) -> Tuple[Dict[str, Any], np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """``(head, waves, texture, plan, shape)`` from a file."""
+def _read(payload: bytes, part: str = "_body") -> Tuple[Dict[str, Any], np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """``(head, waves, texture, plan, shape)`` from one stream of a file."""
     head = read_head(payload)
+    body = head[part]
+    del head["_body"], head["_high"]
     n, chans = head["n"], head["channels"]
     total = max(1, -(-n // SIZES[0])) * SIZES[0]
     if total > SR * 3600 * 4:
         raise ValueError("this wave file claims to be longer than four hours")
-    st = _state(np.frombuffer(head.pop("_body"), np.uint8).copy(), True)
+    st = _state(np.frombuffer(body, np.uint8).copy(), True)
     plan, shape = np.zeros(total // SIZES[-1], np.int64), np.zeros(total // GRID, np.int64)
     waves, texture, stats = np.zeros((total, chans), np.float32), np.zeros((total, chans), np.float32), np.zeros(2)
     none = np.zeros(1, np.int64)
@@ -925,7 +961,10 @@ def _read(payload: bytes) -> Tuple[Dict[str, Any], np.ndarray, np.ndarray, np.nd
 def decode(payload: bytes) -> Tuple[np.ndarray, Dict[str, Any]]:
     """``(sound, head)``: the sum of the waves in a file, ``(n, channels)``."""
     head, waves, texture, plan, shape = _read(payload)
-    return ride(_rebuild(waves, texture, plan, shape, head["n"]) * np.float32(head["gain"])), head
+    y = _rebuild(waves, texture, plan, shape, head["n"])
+    if head["v"] == FULL:
+        y = y + _mirror(_rebuild(*_read(payload, "_high")[1:], head["n"]))
+    return ride(y * np.float32(head["gain"]), 1.0 if head["v"] == FULL else CEILING), head
 
 
 def equation_text(payload: bytes, strongest: int = 6) -> str:

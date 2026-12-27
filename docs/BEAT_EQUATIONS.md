@@ -100,7 +100,7 @@ used.
 | kind | holds | made by |
 |---|---|---|
 | `B` | beat equations | `m2m beat --quality normal` |
-| `W` | a song as waves, see [WAVE_EQUATIONS.md](WAVE_EQUATIONS.md) | `m2m beat`, or the website |
+| `W` | a song as waves (version 2 reaches 22 kHz), see [WAVE_EQUATIONS.md](WAVE_EQUATIONS.md) | `m2m beat`, or the website |
 | `T` | a song as text, one sound on each line | the website (`site/home/`) |
 | `P` | a Math-DAW project: music *written* as equations | `m2m pack -i project.json` |
 | `R` | a RES ledger, every number its renderer reads | `m2m pack -i res_ledger.json` |

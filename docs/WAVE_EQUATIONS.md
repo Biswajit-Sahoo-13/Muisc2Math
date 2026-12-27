@@ -49,6 +49,23 @@ quality is only level with Opus or somewhat behind it. These are measurements,
 not a listening test; seven clips are synthesised, and ffmpeg's own AAC encoder
 is not the best one there is.
 
+## Clear files: version 2
+
+The qualities above stop at 16 kHz and allow noise up to the edge of what the ear
+notices. `--quality clear` and `studio` keep far below that edge and reach 22 kHz.
+Such a file (version 2 in the header) holds two streams of the same kind: the
+waves up to 16 kHz, and what lies above, mirrored (`y[n] * (-1)^n` turns 22 kHz
+into 0) so that the same coder writes it. Old files play as before.
+
+Measured on 25 s of each song, written by the website (`data/output/_scoreboard/wave/clear.json`):
+bit rate, match, and signal to error between 2 and 6 kHz.
+
+| Quality | *MONA LISA* | *Metre – Lost* |
+|---|---|---|
+| small | 117 kbit/s, 98.72%, 12 dB | 99 kbit/s, 99.28%, 13 dB |
+| clear | 393 kbit/s, 99.9885%, 32 dB | 304 kbit/s, 99.9897%, 32 dB |
+| studio | 643 kbit/s, 99.9993%, 44 dB | 497 kbit/s, 99.9994%, 44 dB |
+
 ## Can noise be an equation?
 
 Yes, in three ways, and they cost very different amounts:

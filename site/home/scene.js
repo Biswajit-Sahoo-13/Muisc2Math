@@ -26,18 +26,24 @@
   for (const h of all("h2,.liner h3")) { const t = h.textContent; let i = 0; h.setAttribute("aria-label", t); h.innerHTML = t.split(" ").map((w) => `<span aria-hidden="true">${[...w].map((c) => `<i style="--i:${i++}">${c}</i>`).join("")}</span>`).join(" "); h.addEventListener("pointerenter", () => sing(h)); }
   const sing = (h) => { if (calm || h.classList.contains("sing")) return; h.classList.add("sing"); setTimeout(() => h.classList.remove("sing"), 900 + 32 * h.querySelectorAll("i").length); }, watch = new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) sing(e.target); }), { threshold: 0.7 }); for (const h of all("h2,.liner h3")) watch.observe(h);
 
-  /* ---- levels: the size falls, the sound stays. Numbers: docs/WAVE_EQUATIONS.md, docs/BEAT_EQUATIONS.md ---- */
-  const LEVELS = [
-    { name: "Original", mb: 16.4, size: "16.4 MB", keep: 100, what: "of the sound", text: "The recording, saved without any loss." },
-    { name: "Best", mb: 2.09, size: "2.1 MB", keep: 99.1, what: "of the sound", text: "As waves. An eighth of the size, and the right needle hardly moves." },
-    { name: "Smaller", mb: 1.11, size: "1.1 MB", keep: 96.9, what: "of the sound", text: "Fewer waves. About a fifteenth of the size." },
-    { name: "Sketch", mb: 0.0249, size: "25 KB", keep: 91.5, what: "of the drum hits, and no voice", text: "Only the beat, the bass and the notes, as a handful of formulas. The voice is gone." },
-  ], sizeAt = spring(46, 8.5), keepAt = spring(46, 8.5); let level = -1, auto = !calm, nextAt = 0;
-  $("lvkeys").innerHTML = LEVELS.map((l, i) => `<button class="key" type="button" data-l="${i}">${l.name}</button>`).join("");
-  const set = (i) => { level = i; const l = LEVELS[i]; roll($("r1"), l.size); roll($("r2"), `${l.keep}%`); $("lvwhat").textContent = l.what; $("lvtext").textContent = l.text; all("#lvkeys .key").forEach((k, j) => k.setAttribute("aria-pressed", j === i)); };
-  $("lvkeys").onclick = (e) => { if (e.target.dataset.l) { auto = false; set(+e.target.dataset.l); } }; set(0);
-  const G1 = { marks: [[0, "0"], [0.25, "4"], [0.5, "8"], [0.75, "12"], [1, "16"]], title: "Megabytes" }, G2 = { marks: [[0, "0"], [0.25, "25"], [0.5, "50"], [0.75, "75"], [1, "100"]], title: "Percent kept" };
-  function levels(now, dt) { if (!seen($("g1"))) { nextAt = now + 2.6; return; } if (auto && now > nextAt) { nextAt = now + 3.6; set((level + 1) % LEVELS.length); } const l = LEVELS[level], shake = Deck.alive && Deck.note ? (Deck.note.zone[0] ** 3) * 0.006 : 0; meter($("g1"), sizeAt.to(l.mb / 16, dt) + shake, G1); meter($("g2"), keepAt.to(l.keep / 100, dt) + shake, G2); }
+  /* ---- levels: what each quality makes of the song in the radio. Nothing here is written in advance: the page writes the file, reads it back and compares ---- */
+  const app = Kit.app, LV = [{ name: "Original" }, ...Object.entries(Kit.levels).map(([id, l]) => ({ id, name: l.name }))], ABOUT = { studio: "Nothing you could hear is missing, up to 22 kHz.", clear: "Nothing you could hear is missing. This is what Save uses.", small: "For sending: small, and a little less clear in the highest notes." };
+  const sizeAt = spring(46, 8.5), keepAt = spring(46, 8.5), aim = { mb: 0, keep: 100, top: 4 }; let level = 0, ask = 0, about = null, first = true, G1 = null, own = null; const G2 = { marks: [[0, "0"], [0.25, "25"], [0.5, "50"], [0.75, "75"], [1, "100"]], title: "Percent the same" };
+  /* the song in the radio, or else the band as it plays now */
+  const subject = () => { const st = app.now(); if (st) return st; const b = app.source(); let h = 0; for (let i = 0; i < b.l.length; i += 997) h = (h * 31 + Math.round(b.l[i] * 9999)) | 0; if (own?.h !== h) own = { h, data: { P: [b.l, b.r] }, title: "The band", size: 0 }; return own; }, sec = (st) => (st.full?.length || st.data.P[0].length) / Deck.SR, long = (t) => t < 60 ? `${Math.round(t)} seconds` : `${Math.floor(t / 60)} min ${Math.round(t % 60)} s`;
+  const amount = (b) => b < 1e6 ? `${Math.round(b / 1000)} KB` : `${(b / 1e6).toFixed(1)} MB`, words = (t) => { $("lvtext").textContent = t; }, press = () => all("#lvkeys .key").forEach((k, j) => k.setAttribute("aria-pressed", j === level));
+  const numbers = (bytes, keep) => { aim.mb = bytes / 1e6; aim.keep = keep ?? aim.keep; roll($("r1"), amount(bytes)); roll($("r2"), keep === undefined ? "\u2026" : keep >= 100 ? "100%" : `${app.same(keep)}%`); };
+  function original(st) { const plain = !st.size || st.data.film, bytes = plain ? sec(st) * 176400 : st.size, k = Math.round(8 * bytes / sec(st) / 1000), steps = [0.4, 1, 2, 4, 8, 16, 24, 40, 80, 160, 400, 1000]; aim.top = steps.find((v) => v >= bytes / 1e6 * 0.98) || 2000; const q = (v) => `${+(aim.top * v).toFixed(2)}`; G1 = { marks: [[0, "0"], [0.25, q(0.25)], [0.5, q(0.5)], [0.75, q(0.75)], [1, q(1)]], title: "Megabytes" }; $("lvname").textContent = `${st.title}, ${long(sec(st))}`; numbers(bytes, 100); return `${plain ? "The sound as it would be on a CD" : st.data.from ? `The sound as ${st.data.from} sent it` : "The file you put in"}: ${k.toLocaleString("en")} kbit/s.`; }
+  async function choose(i) {
+    const my = ++ask, st = about = subject(), l = LV[i]; level = i; first = false; press(); $("lvsave").hidden = !l.id; const said = original(st); if (!l.id) return words(said); Kit.level = l.id;
+    const done = (f) => { numbers(f.bytes.length, f.match); if (f.match !== undefined) words(`${app.kbps(f).toLocaleString("en")} kbit/s. ${ABOUT[l.id]}`); };
+    try { if (!st.data.files?.[l.id]) roll($("r2"), "\u2026"); const f = await app.make(st, l.id, (t) => { if (my === ask) words(t); }); if (my !== ask) return; done(f); if (f.match === undefined) { words("Reading it back and comparing\u2026"); await app.test(st, l.id); if (my === ask) done(f); } } catch (e) { if (my === ask) words(e.message); }
+  }
+  $("lvkeys").innerHTML = LV.map((l, i) => `<button class="key" type="button" data-l="${i}">${l.name}</button>`).join(""); $("lvkeys").onclick = (e) => { if (e.target.dataset.l) choose(+e.target.dataset.l); };
+  $("lvsave").onclick = async () => { const st = about, id = LV[level].id; if (!st || !id) return; const f = await app.make(st, id, words); app.keep(`${app.clean(st.title) || "song"}.m2m`, f.bytes, words); };
+  /* a new song starts again at its original */
+  Deck.on("base", () => { ask++; level = 0; first = true; }); press();
+  function levels(now, dt) { if (!seen($("g1"))) return; if (first) { first = false; level = 0; press(); $("lvsave").hidden = true; words(`${original(about = subject())} Press a quality: the page writes the file, reads it back and compares.`); } const shake = Deck.alive && Deck.note ? (Deck.note.zone[0] ** 3) * 0.006 : 0; meter($("g1"), sizeAt.to(aim.mb / aim.top, dt) + shake, G1); meter($("g2"), keepAt.to(aim.keep / 100, dt) + shake, G2); }
 
   /* ---- call and response: each line is a string, drawn from the equation of a plucked string ---- */
   const calls = $("calls"), rows = all("#qa article"), NOTES = [392, 329.63, 293.66, 261.63, 220, 196], strings = rows.map((r, i) => ({ r, f: NOTES[i], plucks: [] })), WAY = 5; let beat = -1;

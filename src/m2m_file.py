@@ -458,6 +458,7 @@ def unpack(data: bytes) -> Dict[str, Any]:
         except (ValueError, UnicodeDecodeError) as exc:
             raise M2MFormatError(str(exc)) from None
         head.pop("_body")
+        head.pop("_high")
         return {**head, "payload": payload}
     if kind == b"T":
         if payload[:1] != b"\x01":

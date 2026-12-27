@@ -59,14 +59,14 @@ SOUNDS = {
 
 
 @pytest.mark.parametrize("name", SOUNDS)
-@pytest.mark.parametrize("quality", ["small", "best"])
+@pytest.mark.parametrize("quality", ["small", "best", "studio"])
 def test_a_receiver_hears_what_the_writer_heard(name: str, quality: str) -> None:
     payload, heard, _ = wave.encode(SOUNDS[name], quality, {"name": name})
     data = pack({"format": wave.FORMAT, "payload": payload})
     assert unpack(data)["name"] == name
     sound, sr = render_file(data)
     assert sr == SR and sound.shape[0] == len(SOUNDS[name]) and np.array_equal(sound, heard)
-    assert sound.size == 0 or np.max(np.abs(sound)) <= wave.CEILING + 1e-6
+    assert sound.size == 0 or np.max(np.abs(sound)) <= (1.0 if quality == "studio" else wave.CEILING) + 1e-6
 
 
 def test_better_quality_is_bigger_and_closer() -> None:

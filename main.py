@@ -398,7 +398,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
     """Run the local API server the browser extension POSTs captures to."""
     from src.res_server import serve
 
-    serve(host=args.host, port=args.port)
+    serve(host=args.host, port=args.port, show=args.open)
 
 
 def _apply_res_preset(args: argparse.Namespace) -> argparse.Namespace:
@@ -1396,6 +1396,8 @@ def main() -> None:
                          help="Bind address (default 127.0.0.1 - localhost only)")
     p_serve.add_argument("--port", type=int, default=8765,
                          help="Port (default 8765)")
+    p_serve.add_argument("--open", action="store_true",
+                         help="Open the radio in your browser when the server is ready")
     p_serve.set_defaults(func=cmd_serve)
 
     p_res_rec = subparsers.add_parser(
@@ -1457,8 +1459,8 @@ def main() -> None:
     p_beat.add_argument("--output-dir", "-o", default="data/output/beat", help="Where the files go (default: data/output/beat)")
     p_beat.add_argument("--start", type=float, default=0.0, help="Start this many seconds in")
     p_beat.add_argument("--duration", "-d", type=float, default=None, help="Seconds to convert (default: to the end)")
-    p_beat.add_argument("--quality", choices=("best", "good", "small", "high", "normal", "tiny"), default="best",
-                        help="best, good, small: the sound itself as cosine waves, for any song. "
+    p_beat.add_argument("--quality", choices=("studio", "clear", "best", "good", "small", "high", "normal", "tiny"), default="best",
+                        help="studio (about 500 to 650 kbit/s), clear (300 to 400), best, good, small: the sound itself as cosine waves, for any song. "
                              "high, normal, tiny: beat equations, a sketch in a few KB (default: best)")
     p_beat.add_argument("--bpm", type=float, default=None, help="Tempo, if you know it (default: measured)")
     p_beat.add_argument("--name", default=None, help="Title stored in the file (default: the file name)")

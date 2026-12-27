@@ -42,15 +42,23 @@ install. Scroll, and it opens to show how a song becomes waves.
   knob to choose how many waves play.
 - Save the song as `.m2m` in the page, or write it down as text, one line for each
   sound: `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
-- Paste a YouTube link (Chrome or Edge, on a computer). The video opens in a small window,
-  and with your permission the radio listens to it and plays it as waves while it runs.
+- Take your song apart: the band's players are its kick, clap, hats, bass, chords and
+  melody. Pull one out, or let the band's own drums follow the song's beat.
+- Levels writes your song in three qualities, reads each file back and shows how much is
+  left: 300 kbit/s and more, up to 22 kHz, when it should sound like the original.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
-With the full engine behind it, on your own computer:
+**YouTube links** need the engine on your own computer, because YouTube gives its sound to
+no website. Start it (on Windows, double-click `start-radio.bat`), paste a link next to the
+heading, and it is fetched and turned into waves in the background:
 
 ```bash
-m2m serve                       # then open http://127.0.0.1:8765/site/home/index.html
+pip install yt-dlp              # a separate program that reads YouTube
+m2m serve --open                # starts the engine and opens the radio
 ```
+
+YouTube's terms allow copies only with permission: use it for your own videos and for free
+ones, such as Creative Commons.
 
 It is plain HTML and JavaScript without a build step or a database, so any web server
 can host the folder [`site/home/`](site/home/). The page loads [three.js](https://threejs.org) (MIT) from cdnjs, and Zalando
@@ -125,7 +133,7 @@ Sans and STIX Two (both OFL) from Google Fonts. Your song never leaves your comp
   - [4. Browser Extension (extension/)](#4-browser-extension-extension)
 - [Testing and Verification Guide](#testing-and-verification-guide)
   - [Full Pytest Suite Execution](#full-pytest-suite-execution)
-  - [The 10 Architectural Test Domains (All 91 Test Files)](#the-10-architectural-test-domains-all-91-test-files)
+  - [The 10 Architectural Test Domains (All 93 Test Files)](#the-10-architectural-test-domains-all-93-test-files)
   - [Defect-Driven Development (Pinned Defects D9-D15)](#defect-driven-development-pinned-defects-d9-d15)
   - [Browser Extension Self-Test](#browser-extension-self-test)
   - [Scoreboard Provenance Verification](#scoreboard-provenance-verification)
@@ -1122,11 +1130,12 @@ m2m serve --host 0.0.0.0 --port 9000
 
 | Endpoint | Method | Payload / Parameters | Response Status | Description |
 |---|---|---|---|---|
-| `/api/health` | `GET` | None | `200 OK` | Liveness health check. Returns `{"ok": true, "engine": "m2m-res"}` |
+| `/api/health` | `GET` | None | `200 OK` | Liveness health check. Returns `{"ok": true, "engine": "m2m-res", "links": true}`; `links` says whether yt-dlp is installed |
 | `/api/presets`| `GET` | None | `200 OK` | Serves public preset registry: `{"ok": true, "default": "standard", "presets": {...}}` |
 | `/beat` | `GET` | None | `200 OK` | The beat-equation player (`site/beat.html`) |
 | `/site/home/index.html` | `GET` | None | `200 OK` | The radio, a website about the same equations (`site/home/`) |
 | `/api/beat` | `POST` | Body: WAV, any rate, mono or stereo.<br>Query params: `name`, `quality` (best/good/small, or tiny/normal/high) | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | The song as beat equations: base64 `.m2m`, tempo, drop and the match report |
+| `/api/link` | `POST` | JSON `{"url": ...}` of a YouTube video. Only from this server's pages, the public radio or the extension | `200 OK`<br>`400 Bad Request`<br>`403 Forbidden`<br>`409 Conflict`<br>`502 Bad Gateway` | The video's sound as it is, its title in `X-Song-Name`; fetched by yt-dlp |
 | `/api/recreate`| `POST` | Body: Mono 22.05 kHz PCM16 WAV.<br>Query params: `preset`, `duration`, `audio` (1/0), flag overrides | `200 OK`<br>`400 Bad Request`<br>`409 Conflict`<br>`413 Too Large` | Runs RES loop on uploaded WAV. Returns metrics, 4 pillars, equation text, and base64-encoded audio WAV |
 
 ---
@@ -1169,7 +1178,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **740 tests across 91 test files**:
+The repository contains a comprehensive automated test suite consisting of **778 tests across 93 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1185,7 +1194,7 @@ pytest tests/test_res_loop.py tests/test_res_bank.py -v
 > **Deprecation Notice for `unittest discover`:**  
 > Do **NOT** use `python -m unittest discover tests`. Standard `unittest` only discovers tests defined in classes inheriting from `unittest.TestCase`. Out of 90 test files, 68 files are written using modern functional pytest conventions (`def test_*`). Running `unittest discover` silently skips 537 tests (~73% of the test suite), giving false confidence. Always use `pytest`.
 
-### The 10 Architectural Test Domains (All 91 Test Files)
+### The 10 Architectural Test Domains (All 93 Test Files)
 
 The entire test suite is categorized into 10 architectural domains:
 
@@ -1200,7 +1209,7 @@ The entire test suite is categorized into 10 architectural domains:
 | **7. Classical DSP, SMS & Synthesis** | `test_analysis.py`<br>`test_spectrogram_math.py`<br>`test_sinusoidal_model.py`<br>`test_sinusoidal_precision.py`<br>`test_synthesis.py`<br>`test_residual.py`<br>`test_error_correction.py`<br>`test_closed_loop.py`<br>`test_beat_detection.py`<br>`test_toneprint.py`<br>`test_tone_remake.py`<br>`test_sms_remake.py`<br>`test_song_recreation.py`<br>`test_timeline.py` | Coherent gain window normalization; parabolic peak interpolation; Sinusoidal Modeling Synthesis (SMS); closed-loop error correction; Shazam-style landmark audio fingerprinting; multi-band spectral-flux beat tracking. |
 | **8. Web App, API & Extension** | `test_app_structure.py`<br>`test_app_res.py`<br>`test_app_upload.py`<br>`test_app_benchmarks.py`<br>`test_res_ui.py`<br>`test_res_server.py`<br>`test_extension_static.py` | Streamlit `app.py` AST structure & UI state; live stage streaming; local HTTP API server contract (`/api/health`, `/api/presets`, `/api/recreate`, single-job 409 lock); Manifest V3 extension static contract. |
 | **9. Tooling, Packaging & Integrations** | `test_architecture_imports.py`<br>`test_bytebeat_url.py`<br>`test_viral_math_reels.py`<br>`test_llm_backends.py`<br>`test_res_psychoacoustic.py`<br>`test_res_benchmark_fixture.py`<br>`e2e/test_tier1_features.py`<br>`e2e/test_tier2_boundaries.py`<br>`e2e/test_tier3_combinations.py`<br>`e2e/test_tier4_realworld.py` | Circular import prevention; Dollchan bytebeat share-link encoding; viral phonk video equations; 11 headless LLM backend adapters with safe subprocess isolation; psychoacoustic masking losses; end-to-end runs in four tiers, from single features to whole songs. |
-| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_score_text.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; songs as text; files saved in the website played by Python; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
+| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_score_text.py`<br>`test_website_band.py`<br>`test_link_song.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; songs as text; files saved in the website played by Python; the band's beat finder on drums with known times; who may use the link route; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
 
 ### Defect-Driven Development (Pinned Defects D9-D15)
 
@@ -1300,6 +1309,7 @@ ruff check .
 │   ├── beat_song.py            # Song file -> .m2m, player page, WAV, report
 │   ├── m2m_file.py             # The .m2m container: beat equations, projects, RES ledgers
 │   ├── score_text.py           # Songs as text: one decaying wave or burst of noise on each line
+│   ├── link_song.py            # The sound behind a YouTube link, fetched by yt-dlp on this computer
 │   ├── m2m_codec.py            # Integer-only context-mixing bit coder (shared with the browser)
 │   ├── formula_bank.py         # 3-tier formula bank, L-BFGS-B optimizer, Pareto selection
 │   ├── sinusoidal_model.py     # SMS analysis: Brent refinement, de-chirp, envelope fitting
@@ -1323,7 +1333,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 740 tests across 91 modules spanning 10 architectural domains
+├── tests/                      # 778 tests across 93 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

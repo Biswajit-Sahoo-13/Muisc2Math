@@ -1,0 +1,95 @@
+{
+ "what": "The website's writer (site/home/pen.js) on 25 s of two songs, read back and compared",
+ "rows": [
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "quality": "small",
+   "allowed_noise_db": -6,
+   "kbps": 98.6,
+   "match_pct": 99.2824,
+   "signal_to_error_db": {
+    "20-250 Hz": 22.1,
+    "250-2000 Hz": 20.5,
+    "2000-6000 Hz": 13.1,
+    "6000-12000 Hz": 15.2,
+    "12000-16000 Hz": 9.1,
+    "16000-20000 Hz": 0.0
+   }
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "quality": "clear",
+   "allowed_noise_db": -26,
+   "kbps": 303.8,
+   "match_pct": 99.9897,
+   "signal_to_error_db": {
+    "20-250 Hz": 40.2,
+    "250-2000 Hz": 39.8,
+    "2000-6000 Hz": 32.3,
+    "6000-12000 Hz": 33.1,
+    "12000-16000 Hz": 22.0,
+    "16000-20000 Hz": 24.6
+   }
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "quality": "studio",
+   "allowed_noise_db": -38,
+   "kbps": 496.9,
+   "match_pct": 99.9994,
+   "signal_to_error_db": {
+    "20-250 Hz": 52.4,
+    "250-2000 Hz": 51.9,
+    "2000-6000 Hz": 44.5,
+    "6000-12000 Hz": 45.5,
+    "12000-16000 Hz": 28.5,
+    "16000-20000 Hz": 34.5
+   }
+  },
+  {
+   "song": "MONA LISA, 0:30 to 0:55",
+   "quality": "small",
+   "allowed_noise_db": -6,
+   "kbps": 117.1,
+   "match_pct": 98.7194,
+   "signal_to_error_db": {
+    "20-250 Hz": 20.9,
+    "250-2000 Hz": 17.4,
+    "2000-6000 Hz": 11.5,
+    "6000-12000 Hz": 10.8,
+    "12000-16000 Hz": 9.1,
+    "16000-20000 Hz": 0.0
+   }
+  },
+  {
+   "song": "MONA LISA, 0:30 to 0:55",
+   "quality": "clear",
+   "allowed_noise_db": -26,
+   "kbps": 393.3,
+   "match_pct": 99.9885,
+   "signal_to_error_db": {
+    "20-250 Hz": 42.4,
+    "250-2000 Hz": 38.2,
+    "2000-6000 Hz": 32.0,
+    "6000-12000 Hz": 31.6,
+    "12000-16000 Hz": 27.2,
+    "16000-20000 Hz": 22.9
+   }
+  },
+  {
+   "song": "MONA LISA, 0:30 to 0:55",
+   "quality": "studio",
+   "allowed_noise_db": -38,
+   "kbps": 642.6,
+   "match_pct": 99.9993,
+   "signal_to_error_db": {
+    "20-250 Hz": 54.0,
+    "250-2000 Hz": 50.4,
+    "2000-6000 Hz": 44.2,
+    "6000-12000 Hz": 43.8,
+    "12000-16000 Hz": 38.5,
+    "16000-20000 Hz": 35.2
+   }
+  }
+ ]
+}

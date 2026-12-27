@@ -1,7 +1,7 @@
 /* The heavy maths, off the main thread where possible: making sounds from
    equations, and turning any sound into cosine strengths. Loaded both as a
    script and as a worker. */
-if (typeof document === "undefined" && typeof importScripts === "function") importScripts("core.js", "pen.js");
+if (typeof document === "undefined" && typeof importScripts === "function") importScripts("core.js", "pen.js", "band.js");
 const DSP = (() => {
   const SR = 44100, N = 2048, H = N / 2, BEAT = 22080, BEATS = 32, LEN = BEAT * BEATS, SIX = BEAT / 4, TAU = 2 * Math.PI;
   const hz = (m) => 440 * 2 ** ((m - 69) / 12), noise = (i) => { const v = Math.sin(12.9898 * i) * 43758.5453; return 2 * (v - Math.floor(v)) - 1; };
@@ -31,7 +31,9 @@ const DSP = (() => {
     const o = t.got * N; if (o >= t.P[0].length) return false;
     sides.forEach((v, c) => { const x = t.C[c]; t.P[c].set(v, o); x.set(v, o); if (o) { fold(x, o - N, o); cosines(x, o - N); } else for (let m = 0; m < H; m++) x[m] *= wc[m]; }); t.ready = t.got++; return true;
   }
-  const pack = (l, r) => ({ P: [l, r], C: [strengths(l), strengths(r)] });
+  const pack = (l, r) => ({ P: [l, r], C: [strengths(l), strengths(r)] }), song = (l, r) => { const s = pack(l, r); return { ...s, parts: BAND.parts(s.C), grid: BAND.beats(l, r) }; };
+  /* one block out of a sound that is made while it plays: `y` holds the block with half a block on either side */
+  function strengthsAt(y, x) { for (let m = 0; m < H; m++) { x[m] = ws[m] * y[H - 1 - m] + wc[m] * y[H + m]; x[N - 1 - m] = wc[m] * y[H + N - 1 - m] - ws[m] * y[H + N + m]; } cosines(x, 0); return x; }
 
   /* ---- the tune, one sound at a time; `pat` is sixteen steps ---- */
   const CHORDS = [[53, 57, 60, 64, 67], [55, 59, 62, 64, 69], [52, 59, 62, 67, 71], [57, 60, 64, 67, 71], [53, 57, 60, 64, 67], [55, 59, 62, 67, 69], [48, 55, 59, 64, 67], [48, 55, 62, 64, 67]];
@@ -54,6 +56,8 @@ const DSP = (() => {
     });
     return pack(...o);
   }
+  /* single hits, for drums that follow a song */
+  const shots = () => { const one = (id, step) => { const pat = Array(16).fill(0); pat[step] = 1; return stem(id, pat).P[0].slice(step * SIX, step * SIX + Math.floor(0.42 * SR)); }; return { P: [one("kick", 0), one("clap", 0), one("hats", 0), one("hats", 2)], C: [] }; };
   /* ---- any equation: t seconds, u 0 to 1 in every beat, s the beat's number ---- */
   function equation(src, peak = 0.5) {
     const f = CORE.compile(src), x = new Float32Array(LEN), beat = BEAT / SR; let top = 0;
@@ -61,18 +65,20 @@ const DSP = (() => {
     let mean = 0; for (const v of x) mean += v; mean /= LEN; for (let i = 0; i < LEN; i++) top = Math.max(top, Math.abs(x[i] -= mean));
     if (top < 1e-6) throw new Error("This equation is silent: it never moves.");
     for (let i = 0; i < LEN; i++) x[i] *= peak / top * Math.min(1, i / 300, (LEN - i) / 300);
-    return pack(x, Float32Array.from(x));
+    return { ...pack(x, Float32Array.from(x)), mean, gain: peak / top };
   }
   /* ---- a recording, or a file of equations ---- */
   function sound(l, r) {
     const n = Math.max(N * 2, Math.ceil(l.length / N) * N), out = [l, r].map((c) => { const x = new Float32Array(n); x.set(c); for (let i = 0; i < 1500 && i < l.length; i++) { x[i] *= i / 1500; x[l.length - 1 - i] *= i / 1500; } return x; });
-    return pack(...out);
+    return song(...out);
   }
   /* ---- the pen: see pen.js ---- */
-  let say = null; const whole = (s) => s.L.length % N ? sound(s.L, s.R) : pack(s.L, s.R);
-  const sheet = (text, limit) => { const s = PEN.sheet(text, limit, say); return { ...whole(s), text, name: s.name, count: s.count }; }, strike = (l, r, name, per) => { const s = PEN.strike(l, r, name, per, say); return { ...whole(s), text: s.text, name, count: s.lines }; };
+  let say = null; const whole = (s) => s.L.length % N ? sound(s.L, s.R) : song(s.L, s.R);
+  const sheet = (text, limit) => { const s = PEN.sheet(text, limit, say); return { ...whole(s), text, name: s.name, count: s.count }; }, strike = (l, r, name, per) => { const s = PEN.strike(l, r, name, per, say); return { ...whole(s), text: s.text, name, count: s.lines }; }, lines = (l, r, name, per) => PEN.lines(l, r, name, per, null, say);
+  /* reads a finished file back and compares it with the song, sample by sample */
+  async function check(bytes, l, r) { const a = CORE.work(await CORE.unpack(bytes)); let xy = 0, xx = 1e-20, yy = 1e-20; for (let i = 0; i < l.length; i++) { const p = a.L[i] || 0, q = a.R[i] || 0; xy += l[i] * p + r[i] * q; xx += l[i] * l[i] + r[i] * r[i]; yy += p * p + q * q; } return { match: 100 * xy * xy / (xx * yy) }; }
   const write = (l, r, meta, gdb) => ({ bytes: PEN.waves(l, r, meta, gdb, say) }), seal = async (text) => ({ bytes: await PEN.seal(text) });
   async function m2m(bytes, limit) { if (bytes[3] === 84) return sheet(await PEN.unseal(bytes), limit); const s = await CORE.unpack(bytes), a = CORE.work(s), n = Math.min(a.L.length, limit); return { ...sound(a.L.slice(0, n), a.R.slice(0, n)), name: s.name || "Equation file" }; }
-  return { SR, N, LEN, BEAT, cosines, join, blank, grow, stem, equation, sound, m2m, sheet, strike, write, seal, tell: (f) => { say = f; } };
+  return { SR, N, LEN, BEAT, cosines, join, blank, grow, strengthsAt, noise, stem, shots, equation, sound, m2m, sheet, strike, lines, write, check, seal, tell: (f) => { say = f; } };
 })();
-if (typeof document === "undefined" && typeof postMessage === "function") onmessage = async ({ data: { id, op, args } }) => { DSP.tell((part) => postMessage({ id, part })); try { const out = await DSP[op](...args); postMessage({ id, out }, out.bytes ? [out.bytes.buffer] : [...new Set([...out.P, ...out.C].map((x) => x.buffer))]); } catch (e) { postMessage({ id, error: e.message }); } };
+if (typeof document === "undefined" && typeof postMessage === "function") onmessage = async ({ data: { id, op, args } }) => { DSP.tell((part) => postMessage({ id, part })); try { const out = await DSP[op](...args); postMessage({ id, out }, out.bytes ? [out.bytes.buffer] : !out.P ? [] : [...new Set([...out.P, ...out.C, ...(out.parts ? [out.parts.hit, out.parts.mid] : [])].map((x) => x.buffer))]); } catch (e) { postMessage({ id, error: e.message }); } };

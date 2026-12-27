@@ -44,9 +44,10 @@ runs locally in Python.
   A change goes live with
   `git push origin "$(git subtree split --prefix site/home)":refs/heads/gh-pages`
   (GitHub does not rebuild the page when a workflow pushes that branch).
-  YouTube links go through `ear.js`: it records a tab the visitor chooses to share.
-  Do not add a downloader, or YouTube's embedded player with recording: YouTube's
-  terms forbid both.
+  YouTube links go through `ear.js` to `/api/link` (`src/link_song.py`), which runs the
+  user's own yt-dlp on their own computer; without an engine the page can record a tab
+  the visitor shares. Never fetch from YouTube on a public server, and never record its
+  embedded player: YouTube's terms forbid both.
 - Bytes against fidelity for every format: `python tools/size_report.py`
   (`--check` compares with the committed report).
 
@@ -84,7 +85,8 @@ runs locally in Python.
    the Math-DAW engine. Change a formula, a constant or the bit coder in
    `src/` and you must change it there too; `tests/test_beat_player_parity.py`
    holds them to the same samples. The website's `site/home/pen.js` also *writes*
-   wave files and songs as text; `tests/test_score_text.py` holds it to Python.
+   wave files and songs as text; `tests/test_score_text.py` and
+   `tests/test_website_band.py` hold it to Python.
    The coder is integer-only so that both
    sides predict alike: keep `exp` and `log` out of it.
 7. **A ledger must play back what shipped.** `render_shipped` rebuilds
@@ -104,10 +106,12 @@ runs locally in Python.
   `tests/test_res_server.py`
 - `src/res_presets.py` — the preset/flag registry (CLI + server + popup)
 - `src/wave_equation.py` — any song as cosine waves (`--quality best|good|small`):
-  transform, ear model, bit coder; format frozen as version 1
+  transform, ear model, bit coder; version 1 is frozen, version 2 adds a mirrored
+  stream above 16 kHz
 - `src/beat_equation.py` — beat equations: grid, bass voices, tones, hiss,
   renderer; `src/beat_match.py` grades them and must stay independent of it
 - `src/m2m_file.py`, `src/m2m_codec.py` — the `.m2m` container and bit coder
+- `site/home/band.js` — a song's six parts and its beats, for the website
 - `src/score_text.py` — songs as text, one sound on each line (`.m2m` kind `T`)
 - `extension/` — the MV3 popup (see `extension/README.md`;
   `tests/test_extension_static.py` pins its contract with the server;
