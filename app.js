@@ -93,7 +93,7 @@
   };
   async function load(file) {
     $("door").classList.add("out"); call(`Reading ${file.name}`); await new Promise((r) => setTimeout(r, calm ? 0 : 420)); label(short(file.name.replace(/\.[^.]+$/, ""))); $("door").classList.remove("out"); winding = 1;
-    try { const s = await Deck.read(file); s.from = file.from; await put(s); if (s.text) Kit.app.onText?.(s.text, s.name); $("note").textContent = s.cut ? `The first ${Math.round(s.P[0].length / Deck.SR / 60 * 10) / 10} minutes. Put in another` : "Put in another song"; } catch (e) { call(e.message); } winding = 0;
+    try { const s = await Deck.read(file); s.from = file.from; await put(s); if (s.text) Kit.app.onText?.(s.text, s.name, s.waves); $("note").textContent = s.cut ? `The first ${Math.round(s.P[0].length / Deck.SR / 60 * 10) / 10} minutes. Put in another` : "Put in another song"; } catch (e) { call(e.message); } winding = 0;
   }
   /* what is playing, as plain sound: the song, or the band with the players that are in */
   function source() { const st = station, on = st?.data?.live && st.data; if (on) return { l: on.P[0].slice(0, on.got * Deck.N), r: on.P[1].slice(0, on.got * Deck.N), name: st.title }; if (st?.data && !st.text) return { l: st.data.P[0], r: st.data.P[1], name: st.title || st.name }; if (st?.text && tapeSong) return { l: tapeSong.P[0], r: tapeSong.P[1], name: tapeSong.name }; const l = new Float32Array(Deck.LEN), r = new Float32Array(Deck.LEN); for (const c of CARTS) { const P = (c.on || parked?.includes(c.id)) && Deck.carts.get(c.id).P; if (P) for (let i = 0; i < l.length; i++) { l[i] += P[0][i]; r[i] += P[1][i]; } } return { l, r, name: "The band" }; }
@@ -103,26 +103,30 @@
     if (!shelf) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); return say(`Saved ${name}.`); }
     const d = await Promise.race([shelf, new Promise((r) => setTimeout(r, 4000))]); if (!d) return say("Files cannot be saved from this view. Open the page on its own and try again."); const packed = /\.m2m$/.test(name); try { await d.save({ filename: packed ? name.replace(/m2m$/, "zip") : name, data: packed ? PEN.zip(name, data) : new Blob([data]) }); say(packed ? `Saved. The .zip holds ${name}; the radio opens it as it is.` : `Saved ${name}.`); } catch (e) { say(e.code === "declined" ? "Not saved." : "This file could not be saved here."); }
   }
-  Kit.app = { put, load, source, keep, clean, tips: TIPS, explain, make: (...a) => make(...a), test: (...a) => test(...a), same: (v) => same(v), kbps: (f) => kbps(f), now: () => station?.song && station.data && !station.data.live && !station.text ? station : tapeSong && station?.text ? { data: tapeSong, full: tapeSong.full, title: tapeSong.name, size: tapeSong.size } : null, home() { tapeSong ? put(tapeSong, false) : tuneTo(9); }, back() { if (tapeSong) { put(tapeSong); return true; } if (station !== STATIONS[0]) { tuneTo(9); Deck.play(); return true; } return false; } };
+  Kit.app = { put, load, source, keep, clean, pack: (st, say) => pack(st, say), tips: TIPS, explain, make: (...a) => make(...a), test: (...a) => test(...a), same: (v) => same(v), kbps: (f) => kbps(f), fits: (st) => fits(st), less: (st, f) => less(st, f), dbOf: (st, id) => dbOf(st, id), now: () => station?.song && station.data && !station.data.live && !station.text ? station : tapeSong && station?.text ? { data: tapeSong, full: tapeSong.full, title: tapeSong.name, size: tapeSong.size } : null, home() { tapeSong ? put(tapeSong, false) : tuneTo(9); }, back() { if (tapeSong) { put(tapeSong); return true; } if (station !== STATIONS[0]) { tuneTo(9); Deck.play(); return true; } return false; } };
   $("file").onchange = () => { if ($("file").files[0]) load($("file").files[0]); $("file").value = ""; }; $("open").onclick = () => $("file").click();
   let over = 0; const lift = (v) => document.body.classList.toggle("over", v); addEventListener("dragenter", () => { over++; lift(true); }); addEventListener("dragleave", () => { if (--over <= 0) lift(false); }); addEventListener("dragover", (e) => e.preventDefault()); addEventListener("drop", (e) => { e.preventDefault(); over = 0; lift(false); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
 
   /* ---- keep the song as .m2m. Every file is read back and compared with the song before the page says how good it is ---- */
-  const LEVELS = Kit.levels = { studio: { name: "Studio", db: -38 }, clear: { name: "Clear", db: -26 }, small: { name: "Small", db: -6 } }; Kit.level = "clear"; const kbps = (f) => Math.round(8 * f.bytes.length / f.secs / 1000);
+  const LEVELS = Kit.levels = { studio: { name: "Studio" }, clear: { name: "Clear", db: -1 }, small: { name: "Small", db: 4 }, tiny: { name: "Tiny", db: 9 } }; Kit.level = "clear"; const kbps = (f) => Math.round(8 * f.bytes.length / f.secs / 1000);
+  /* the best quality depends on what came in, and a file that would be bigger than the original is not offered: `most` is the kbit/s that a loud, busy song needs */
+  const long = (st) => (st.full?.length || st.data.P[0].length) / Deck.SR, raw = (st) => !st.size || !!st.data.film, whole = (st) => raw(st) ? long(st) * 176400 : st.size, rate = (st) => 8 * whole(st) / long(st) / 1000;
+  const dbOf = (st, id) => LEVELS[id].db ?? (st.data.film ? -4 : rate(st) > 500 ? -20 : rate(st) > 230 ? -12 : -4), most = { [-20]: 330, [-12]: 220, [-4]: 120, [-1]: 80, 4: 42, 9: 0 }, fits = (st) => Object.keys(LEVELS).filter((id) => most[dbOf(st, id)] < rate(st)), less = (st, f) => { const v = whole(st) / f.bytes.length; return v < 1.15 ? "" : `${v.toFixed(v < 10 ? 1 : 0)} times smaller than ${raw(st) ? "a CD" : "the original"}`; };
   const sides = (st) => { const d = st.full; return d ? [d.getChannelData(0), d.getChannelData(d.numberOfChannels > 1 ? 1 : 0)] : st.data.P; };
   /* one quality of one song, written once and kept */
-  async function make(st, id, say) { const box = (st.data.files ||= {}); if (box[id]) return box[id]; const [l, r] = sides(st); writing = (v) => say(`Writing the waves\u2026 ${Math.round(100 * v)}%`); try { const { bytes } = await Deck.calc("write", l.slice(), r.slice(), { name: st.title }, LEVELS[id].db); return box[id] = { bytes, secs: l.length / Deck.SR }; } finally { writing = null; } }
+  async function make(st, id, say) { const box = (st.data.files ||= {}); if (box[id]) return box[id]; const [l, r] = sides(st); writing = (v) => say(`Writing the waves\u2026 ${Math.round(100 * v)}%`); try { const { bytes } = await Deck.calc("write", l.slice(), r.slice(), { name: st.title }, dbOf(st, id)); return box[id] = { bytes, secs: l.length / Deck.SR }; } finally { writing = null; } }
   async function test(st, id) { const f = st.data.files[id]; if (f.match === undefined) { const [l, r] = sides(st); f.match = (await Deck.calc("check", f.bytes.slice(), l.slice(), r.slice())).match; } return f; }
   const same = (v) => v > 99.995 ? "99.99" : v > 99.9 ? v.toFixed(2) : v.toFixed(1);
   const size = (v) => v < 1e6 ? `${Math.round(v / 1000)} KB` : `${(v / 1e6).toFixed(1)} MB`; let writing = null; Deck.on("part", (v) => writing?.(v));
   function offer(st) {
     const box = $("save"); box.replaceChildren(); box.hidden = false; const b = document.createElement("button"), p = document.createElement("span"); b.className = "key"; b.type = "button"; b.textContent = "Save as .m2m"; p.style.marginLeft = "14px"; box.append(b, p); const say = (t) => { p.textContent = t; }; if (st.data.live) { b.disabled = true; return say("ready when you press Stop"); }
-    b.onclick = async () => {
-      b.disabled = true; const name = `${clean(st.title) || "song"}.m2m`; try {
-        if (st.text) return await keep(name, (await Deck.calc("seal", st.text)).bytes, say);
-        const id = Kit.level, f = await make(st, id, say), n = f.bytes.length; await keep(name, f.bytes, (t) => say(t.startsWith("Saved") ? `${t} ${size(n)}. Checking it\u2026` : t)); await test(st, id); say(`Saved. ${size(n)}, ${kbps(f)} kbit/s, checked: ${same(f.match)}% the same as the original.`);
-      } catch (e) { say(e.message); } finally { writing = null; b.disabled = false; }
-    };
+    b.onclick = async () => { b.disabled = true; try { await pack(st, say); } catch (e) { say(e.message); } finally { b.disabled = false; } };
+  }
+  /* a short text is kept as it is; a song, or a text as long as one, as packed waves */
+  async function pack(st, say) {
+    const name = `${clean(st.title) || "song"}.m2m`; if (st.text && st.text.length < 2e5) return keep(name, (await Deck.calc("seal", st.text)).bytes, say);
+    const can = fits(st), id = can.includes(Kit.level) ? Kit.level : can[0], f = await make(st, id, say), n = f.bytes.length; await keep(name, f.bytes, (t) => say(t.startsWith("Saved") ? `${t} ${size(n)}. Checking it\u2026` : t));
+    await test(st, id); say(`Saved. ${size(n)}${less(st, f) && `, ${less(st, f)}`}, and ${same(f.match)}% the same, checked.`);
   }
 
   /* ---- the crate's records set the radio up and take you there ---- */
