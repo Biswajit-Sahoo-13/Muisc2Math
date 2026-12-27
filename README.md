@@ -49,13 +49,18 @@ install. Scroll, and it opens to show how a song becomes waves.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
 **YouTube links** need the engine on your own computer, because YouTube gives its sound to
-no website. Start it (on Windows, double-click `start-radio.bat`), paste a link next to the
-heading, and it is fetched and turned into waves in the background:
+no website. Paste a link next to the heading, and it is fetched and turned into waves in the
+background:
 
 ```bash
 pip install yt-dlp              # a separate program that reads YouTube
-m2m serve --open                # starts the engine and opens the radio
+python src/engine.py start      # starts the engine without a window and opens the radio
 ```
+
+On Windows you can double-click `start-radio.bat` instead. The first time it asks whether the
+web page may start the engine by itself from then on; that registers `music2math:` links for
+your account, and `python src/engine.py forget` takes it back. The engine ends by itself after
+three hours without work, or with `python src/engine.py stop`.
 
 YouTube's terms allow copies only with permission: use it for your own videos and for free
 ones, such as Creative Commons.
@@ -133,7 +138,7 @@ Sans and STIX Two (both OFL) from Google Fonts. Your song never leaves your comp
   - [4. Browser Extension (extension/)](#4-browser-extension-extension)
 - [Testing and Verification Guide](#testing-and-verification-guide)
   - [Full Pytest Suite Execution](#full-pytest-suite-execution)
-  - [The 10 Architectural Test Domains (All 93 Test Files)](#the-10-architectural-test-domains-all-93-test-files)
+  - [The 10 Architectural Test Domains (All 94 Test Files)](#the-10-architectural-test-domains-all-94-test-files)
   - [Defect-Driven Development (Pinned Defects D9-D15)](#defect-driven-development-pinned-defects-d9-d15)
   - [Browser Extension Self-Test](#browser-extension-self-test)
   - [Scoreboard Provenance Verification](#scoreboard-provenance-verification)
@@ -1178,7 +1183,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **778 tests across 93 test files**:
+The repository contains a comprehensive automated test suite consisting of **788 tests across 94 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1194,7 +1199,7 @@ pytest tests/test_res_loop.py tests/test_res_bank.py -v
 > **Deprecation Notice for `unittest discover`:**  
 > Do **NOT** use `python -m unittest discover tests`. Standard `unittest` only discovers tests defined in classes inheriting from `unittest.TestCase`. Out of 90 test files, 68 files are written using modern functional pytest conventions (`def test_*`). Running `unittest discover` silently skips 537 tests (~73% of the test suite), giving false confidence. Always use `pytest`.
 
-### The 10 Architectural Test Domains (All 93 Test Files)
+### The 10 Architectural Test Domains (All 94 Test Files)
 
 The entire test suite is categorized into 10 architectural domains:
 
@@ -1209,7 +1214,7 @@ The entire test suite is categorized into 10 architectural domains:
 | **7. Classical DSP, SMS & Synthesis** | `test_analysis.py`<br>`test_spectrogram_math.py`<br>`test_sinusoidal_model.py`<br>`test_sinusoidal_precision.py`<br>`test_synthesis.py`<br>`test_residual.py`<br>`test_error_correction.py`<br>`test_closed_loop.py`<br>`test_beat_detection.py`<br>`test_toneprint.py`<br>`test_tone_remake.py`<br>`test_sms_remake.py`<br>`test_song_recreation.py`<br>`test_timeline.py` | Coherent gain window normalization; parabolic peak interpolation; Sinusoidal Modeling Synthesis (SMS); closed-loop error correction; Shazam-style landmark audio fingerprinting; multi-band spectral-flux beat tracking. |
 | **8. Web App, API & Extension** | `test_app_structure.py`<br>`test_app_res.py`<br>`test_app_upload.py`<br>`test_app_benchmarks.py`<br>`test_res_ui.py`<br>`test_res_server.py`<br>`test_extension_static.py` | Streamlit `app.py` AST structure & UI state; live stage streaming; local HTTP API server contract (`/api/health`, `/api/presets`, `/api/recreate`, single-job 409 lock); Manifest V3 extension static contract. |
 | **9. Tooling, Packaging & Integrations** | `test_architecture_imports.py`<br>`test_bytebeat_url.py`<br>`test_viral_math_reels.py`<br>`test_llm_backends.py`<br>`test_res_psychoacoustic.py`<br>`test_res_benchmark_fixture.py`<br>`e2e/test_tier1_features.py`<br>`e2e/test_tier2_boundaries.py`<br>`e2e/test_tier3_combinations.py`<br>`e2e/test_tier4_realworld.py` | Circular import prevention; Dollchan bytebeat share-link encoding; viral phonk video equations; 11 headless LLM backend adapters with safe subprocess isolation; psychoacoustic masking losses; end-to-end runs in four tiers, from single features to whole songs. |
-| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_score_text.py`<br>`test_website_band.py`<br>`test_link_song.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; songs as text; files saved in the website played by Python; the band's beat finder on drums with known times; who may use the link route; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
+| **10. Beat Equations & Playable Files** | `test_wave_equation.py`<br>`test_beat_equation.py`<br>`test_beat_player_parity.py`<br>`test_beat_song.py`<br>`test_m2m_file.py`<br>`test_score_text.py`<br>`test_website_band.py`<br>`test_link_song.py`<br>`test_engine.py`<br>`test_pattern_timing.py`<br>`test_res_shipped_equations.py` | Tempo, hits, bass pitch and drop against a synthetic song with known answers; browser player vs Python renderer sample by sample; `.m2m` round trips and damaged files; songs as text; files saved in the website played by Python; the band's beat finder on drums with known times; who may use the link route, start the engine and stop it; equations in shared files never run as code; packed ledgers play back exactly the shipped audio; pinned defects D13 and D15. |
 
 ### Defect-Driven Development (Pinned Defects D9-D15)
 
@@ -1309,6 +1314,7 @@ ruff check .
 │   ├── beat_song.py            # Song file -> .m2m, player page, WAV, report
 │   ├── m2m_file.py             # The .m2m container: beat equations, projects, RES ledgers
 │   ├── score_text.py           # Songs as text: one decaying wave or burst of noise on each line
+│   ├── engine.py               # The engine in the background: start, stop, and who may start it
 │   ├── link_song.py            # The sound behind a YouTube link, fetched by yt-dlp on this computer
 │   ├── m2m_codec.py            # Integer-only context-mixing bit coder (shared with the browser)
 │   ├── formula_bank.py         # 3-tier formula bank, L-BFGS-B optimizer, Pareto selection
@@ -1333,7 +1339,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 778 tests across 93 modules spanning 10 architectural domains
+├── tests/                      # 788 tests across 94 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

@@ -12,11 +12,12 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 MOST_MB = 60                                 # about an hour of sound
 _HOSTS = {"youtube.com", "youtube-nocookie.com"}
+_QUIET: Dict[str, Any] = {"creationflags": subprocess.CREATE_NO_WINDOW} if hasattr(subprocess, "CREATE_NO_WINDOW") else {}   # no black window flashes up
 _KINDS = {".webm": "audio/webm", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".opus": "audio/ogg", ".ogg": "audio/ogg", ".mp3": "audio/mpeg"}
 
 
@@ -53,13 +54,13 @@ def command(program: str, video: str, folder: Path) -> List[str]:
     return [*line, "--", f"https://www.youtube.com/watch?v={video}"]
 
 
-_HELP: dict = {}
+_HELP: Dict[str, str] = {}
 
 
 def _help(program: str) -> str:
     if program not in _HELP:
         try:
-            _HELP[program] = subprocess.run([program, "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout
+            _HELP[program] = subprocess.run([program, "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **_QUIET).stdout
         except (OSError, subprocess.SubprocessError):
             _HELP[program] = ""
     return _HELP[program]
@@ -72,7 +73,7 @@ def fetch(link: str, timeout: float = 240.0) -> Tuple[bytes, str, str]:
         raise RuntimeError("yt-dlp is not installed on this computer")
     with tempfile.TemporaryDirectory(prefix="m2m-link-") as folder:
         try:
-            run = subprocess.run(command(program, video, Path(folder)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+            run = subprocess.run(command(program, video, Path(folder)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **_QUIET)
         except subprocess.TimeoutExpired:
             raise RuntimeError("YouTube took too long to answer; try again") from None
         files = [p for p in Path(folder).iterdir() if p.is_file() and p.stat().st_size > 0]

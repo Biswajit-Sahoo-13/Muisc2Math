@@ -45,7 +45,9 @@ runs locally in Python.
   `git push origin "$(git subtree split --prefix site/home)":refs/heads/gh-pages`
   (GitHub does not rebuild the page when a workflow pushes that branch).
   YouTube links go through `ear.js` to `/api/link` (`src/link_song.py`), which runs the
-  user's own yt-dlp on their own computer; without an engine the page can record a tab
+  user's own yt-dlp on their own computer. `src/engine.py` runs that engine without a
+  window; keep it light (no NumPy at start: the page waits for it) and never register
+  its `music2math:` link without the user's yes. Without an engine the page can record a tab
   the visitor shares. Never fetch from YouTube on a public server, and never record its
   embedded player: YouTube's terms forbid both.
 - Bytes against fidelity for every format: `python tools/size_report.py`

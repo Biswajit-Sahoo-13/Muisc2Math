@@ -43,7 +43,6 @@ import json
 import mimetypes
 import threading
 import time
-import urllib.request
 import wave
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -52,7 +51,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from typing import Any, Dict
 
-from src import link_song
+from src import engine, link_song
 from src.res_presets import (
     DEFAULT_PRESET,
     public_registry,
@@ -306,6 +305,7 @@ class _Handler(BaseHTTPRequestHandler):
     # own thread, and only for this long (the engine runs AFTER the body is
     # fully read, so long jobs are not affected).
     timeout = 300
+    asked = time.monotonic()                        # when somebody last wanted something
 
     def _cors(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -376,6 +376,13 @@ class _Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/api/link":
             self._link()
+            return
+        if parsed.path == "/api/stop":                                      # no page can send this header: a browser would have to ask, and is refused
+            if self.headers.get("X-M2M") != "stop":
+                self._json(403, {"ok": False, "error": "only the engine's own command can stop it"})
+                return
+            self._json(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
         if parsed.path not in ("/api/recreate", "/api/graphs", "/api/beat"):
             self._json(404, {"ok": False, "error": "not found"})
@@ -457,28 +464,33 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, fmt: str, *args: Any) -> None:
+        _Handler.asked = time.monotonic()
         print(f"[res-server] {self.address_string()} {fmt % args}", flush=True)
 
 
-def _answers(port: int) -> bool:
-    """Is this server already running here? (Windows lets two programs share a port.)"""
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:
-            return json.loads(r.read()).get("engine") == "m2m-res"
-    except (OSError, ValueError):
-        return False
+def _doze(httpd: ThreadingHTTPServer, seconds: float) -> None:
+    """Ends an engine that nobody asks anything any more, but never in the middle of a job."""
+    while True:
+        left = seconds - (time.monotonic() - _Handler.asked)
+        if left <= 0 and not JOB_LOCK.locked() and not LINK_LOCK.locked():
+            httpd.shutdown()
+            return
+        time.sleep(max(0.05, min(left, 30.0)))
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, show: bool = False) -> None:
-    """Run the API server until Ctrl-C. One job at a time, localhost by default. ``show`` opens the radio in the browser."""
-    page = f"http://127.0.0.1:{port}/site/home/index.html"
-    if show and _answers(port):                                              # a second double-click
+def serve(host: str = "127.0.0.1", port: int = 8765, show: bool = False, idle: float = 0.0) -> None:
+    """Run the API server until Ctrl-C. One job at a time, localhost by default. ``show`` opens the
+    radio in the browser; ``idle`` ends the server after so many minutes without a request."""
+    page = engine.PAGE % port
+    if show and engine.answers(port):                                              # a second double-click
         print(f"[res-server] already running, opening {page}")
         webbrowser.open(page)
         return
     httpd = ThreadingHTTPServer((host, port), _Handler)
     if show:
         threading.Timer(0.6, webbrowser.open, [page]).start()
+    if idle > 0:
+        threading.Thread(target=_doze, args=(httpd, idle * 60), daemon=True).start()
     print(f"[res-server]   radio    : {page}")
     print(f"[res-server] M2M Studio & RES API on http://{host}:{port}")
     print("[res-server]   web ui   : http://%s:%d/" % (host, port))

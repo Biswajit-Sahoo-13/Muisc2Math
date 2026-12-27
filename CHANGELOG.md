@@ -13,9 +13,9 @@
   equations while they play, and `tools/build_beat_page.py` to put songs on one page.
 - [The radio](https://biswajit-sahoo-13.github.io/Muisc2Math/) (`site/home/`): a website that plays a song from its waves, opens to
   show how that works, takes videos, and saves `.m2m` files in the page.
-- YouTube links in the radio: with the engine running on your computer (`m2m serve --open`,
-  or `start-radio.bat` on Windows) and yt-dlp installed, a pasted link is fetched and turned
-  into waves in the background. Without the engine the radio can listen to a shared browser
+- YouTube links in the radio: with the engine and yt-dlp on your computer, a pasted link is
+  fetched and turned into waves in the background. The engine runs without a window
+  (`src/engine.py`, or `start-radio.bat` on Windows), and the page can start it if you allow it. Without the engine the radio can listen to a shared browser
   tab. Links to sound files open directly.
 - The band plays your song: its players are the song's kick, clap, hats, bass, chords and
   melody, and its own rhythms follow the song's beat.
