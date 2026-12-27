@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src import m2m_file, score_text
+from src import m2m_file, score_text, wave_equation
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "site" / "home"
@@ -41,6 +41,25 @@ def test_a_line_is_its_formula():
     assert np.allclose(y[int(0.2 * sr):int(1.1 * sr), 0], 0.4 * np.exp(-6 * (t - 0.1)) * np.cos(2 * math.pi * 220 * (t - 0.1) + 0.5), atol=1e-6)
 
 
+def test_a_moment_is_its_formula():
+    """``mid`` and ``side`` are written out in the text itself; anyone can add the lines up with these formulas."""
+    def hill(u):
+        return np.where((u > -0.0232) & (u < 0.0697), 0.001 * np.sin(math.pi / 2 * np.sin(math.pi * (10.7666015625 * u + 0.25)) ** 2), 0)
+
+    # 440 Hz and a start at 0.3 s lie between the usual pitches and starts, so they are played to the letter
+    y, sr = score_text.render("# mid(u) = 0.001*sin(...)\n# length 0.6\nmid(t-0.3)*(250cos440-120cos1000)\nside(t-0.3)*(90cos440)")
+    t = (np.arange(len(y)) + 0.5) / sr
+    u = t - 0.3
+    mid = hill(u) * (250 * np.cos(2 * math.pi * 440 * u) - 120 * np.cos(2 * math.pi * 1000 * u))
+    side = hill(u) * 90 * np.cos(2 * math.pi * 440 * u)
+    assert len(y) == 26460 and np.allclose(y, np.stack([mid + side, mid - side], 1), atol=2e-5)
+    # the 45th wave is 479.11 Hz, written as 479; the text's own number is close enough for anybody else's reader
+    y, _ = score_text.render("# mid(u) = 0.001*sin(...)\n# length 0.6\nmid(t-0.278639)*(300cos479)")
+    u = t - 0.278639
+    formula = hill(u) * 300 * np.cos(2 * math.pi * 479 * u)
+    assert np.sum((y[:, 0] - formula) ** 2) < 0.002 * np.sum(formula ** 2)
+
+
 def test_file_round_trip():
     data = m2m_file.pack({"format": "m2m-score", "text": TEXT})
     assert data[:4] == b"M2MT"
@@ -62,21 +81,80 @@ def test_the_page_and_python_play_the_same_text(tmp_path):
     assert page.shape == mine.shape and np.abs(page - mine).max() < 2e-5
 
 
-@needs_node
-def test_a_song_saved_in_the_page_plays_in_python(tmp_path):
-    """The page writes wave files with its own coder; the bits must be those of ``src/wave_equation.py``."""
+def a_song() -> np.ndarray:
     t = np.arange(66150) / 44100
     tone = 0.3 * np.sin(2 * math.pi * 220 * t) + 0.2 * np.exp(-4 * t) * np.sin(2 * math.pi * 660 * t)
     hits = 0.2 * np.random.default_rng(1).normal(size=t.size) * np.exp(-60 * (t % 0.5)) * (t > 0.5)
-    song = np.stack([tone + hits, 0.6 * tone - hits], 1).astype(np.float32)
+    return np.stack([tone + hits, 0.6 * tone - hits], 1).astype(np.float32)
+
+
+def match(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.sum(a * b, dtype=float) ** 2 / (np.sum(a ** 2, dtype=float) * np.sum(b ** 2, dtype=float)))
+
+
+SIDES = "const b=fs.readFileSync(args[1]),x=new Float32Array(b.buffer,b.byteOffset,b.length/4),L=x.filter((_,i)=>i%2===0),R=x.filter((_,i)=>i%2===1);"
+
+
+@needs_node
+def test_the_whole_song_as_text(tmp_path):
+    """Defect: the text was a sketch that gave back 72% of a song. Now it holds the song, and both readers agree on it."""
+    song = a_song()
     song.tofile(tmp_path / "song.f32")
-    page = in_the_page(tmp_path, "const b=fs.readFileSync(args[1]),x=new Float32Array(b.buffer,b.byteOffset,b.length/4),L=x.filter((_,i)=>i%2===0),R=x.filter((_,i)=>i%2===1);"
-                       "const f=PEN.waves(L,R,{name:'Test'},-6);fs.writeFileSync(args[0],f);return CORE.work(await CORE.unpack(f))", str(tmp_path / "wave.m2m"), str(tmp_path / "song.f32"))
+    page = in_the_page(tmp_path, SIDES + "const m=PEN.moments(L,R,'Test tone');fs.writeFileSync(args[0],JSON.stringify({...m,arrows:PEN.toComplex(m.text),back:PEN.toPlain(PEN.toComplex(m.text))}));"
+                       "return PEN.sheet(m.text)", str(tmp_path / "told.json"), str(tmp_path / "song.f32"))
+    told = json.loads((tmp_path / "told.json").read_text(encoding="utf-8"))
+    mine, _ = score_text.render(told["text"])
+    assert page.shape == mine.shape == song.shape and np.abs(page - mine).max() < 2e-6
+    assert match(mine, song) > 0.997 and -0.003 < told["match"] / 100 - match(mine, song) < 1e-3   # never told better than it is
+    lines = [q for q in told["text"].splitlines() if not q.startswith("#")]
+    assert told["count"] == len(lines) and told["waves"] == told["text"].count("cos") - told["text"].split("\nmid")[0].count("cos")
+    # with e to the power of i it is the same sound, and it turns back into the same text
+    arrows, _ = score_text.render(told["arrows"])
+    assert np.array_equal(arrows, mine) and "re(mid(t-" in told["arrows"]
+    assert [q for q in told["back"].splitlines() if not q.startswith("#")] == lines
+
+
+@needs_node
+def test_waves_between_the_usual_pitches_sound_alike(tmp_path):
+    text = TEXT + "# mid(u) = 0.002*\nmid(t-0.3)*(90cos440-40.5cos1000)\nside(t-0.278639)*(33cos479)\nre(mid(t-0)*(50e^(5i)+20e^(12000i)))\n"
+    page = in_the_page(tmp_path, "return PEN.sheet(JSON.parse(args[1]))", "", json.dumps(text))
+    mine, _ = score_text.render(text)
+    assert page.shape == mine.shape and np.abs(page - mine).max() < 2e-5
+
+
+@pytest.mark.parametrize("line", ["mid(t-1)*(3cos)", "mid(t-1)*(3e^(48i))", "re(mid(t-1)*(3cos48))", "side(t-1)*(3cos48 what)"])
+def test_a_broken_moment_is_refused_in_words(line):
+    with pytest.raises(ValueError, match="cannot be read"):
+        score_text.render(line)
+
+
+@needs_node
+@pytest.mark.parametrize("quality, least", [(-26, 0.999), (-4, 0.99), (-1, 0.98), (4, 0.95), (9, 0.85)])
+def test_a_song_saved_in_the_page_plays_in_python(tmp_path, quality, least):
+    """The page writes wave files with its own coder; the bits must be those of ``src/wave_equation.py``."""
+    song = a_song()
+    song.tofile(tmp_path / "song.f32")
+    page = in_the_page(tmp_path, SIDES + "const f=PEN.waves(L,R,{name:'Test'},+args[2]);fs.writeFileSync(args[0],f);return CORE.work(await CORE.unpack(f))",
+                       str(tmp_path / "wave.m2m"), str(tmp_path / "song.f32"), str(quality))
     data = (tmp_path / "wave.m2m").read_bytes()
     mine, sr = m2m_file.render_file(data)
     assert data[:4] == b"M2MW" and sr == 44100 and mine.shape == page.shape == song.shape
     assert np.abs(page - mine).max() < 1e-5
-    assert np.sum(mine * song) ** 2 / (np.sum(mine ** 2) * np.sum(song ** 2, dtype=float)) > 0.97
+    assert match(mine, song) > least
+
+
+@needs_node
+def test_the_page_hears_like_the_engine(tmp_path):
+    """``ear`` in the page is ``hearing`` in ``src/wave_equation.py``: the same noise is allowed, band by band."""
+    song = np.concatenate([a_song(), np.zeros((4096 * 17 - 66150, 2), np.float32)])
+    song.tofile(tmp_path / "song.f32")
+    allowed = in_the_page(tmp_path, SIDES + "const h=PEN.ear([L,R]),a=[],t=[];CORE.kit.W_SIZES.forEach((N,si)=>{for(let i=0;i<L.length;i+=8192){const q=h(i,si);a.push(...q.allowed);t.push(...q.ton)}});"
+                          "return {L:Float32Array.from(a,(v)=>10*Math.log10(v)),R:Float32Array.from(t)}", "", str(tmp_path / "song.f32"))
+    ear = wave_equation._Ear(song)
+    mine = [ear.block(np.arange(0, len(song), 8192), si) for si in range(6)]
+    level, tone = (np.concatenate([m[i].ravel() for m in mine]) for i in (0, 1))
+    assert len(allowed) == len(level)
+    assert np.abs(allowed[:, 0] - 10 * np.log10(level)).max() < 0.5 and np.abs(allowed[:, 1] - tone).max() < 0.05
 
 
 @needs_node

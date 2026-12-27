@@ -57,14 +57,33 @@ Such a file (version 2 in the header) holds two streams of the same kind: the
 waves up to 16 kHz, and what lies above, mirrored (`y[n] * (-1)^n` turns 22 kHz
 into 0) so that the same coder writes it. Old files play as before.
 
-Measured on 25 s of each song, written by the website (`data/output/_scoreboard/wave/clear.json`):
-bit rate, match, and signal to error between 2 and 6 kHz.
+Measured on 25 s of each song (`data/output/_scoreboard/wave/page.json`): bit rate
+and match.
 
 | Quality | *MONA LISA* | *Metre – Lost* |
 |---|---|---|
-| small | 117 kbit/s, 98.72%, 12 dB | 99 kbit/s, 99.28%, 13 dB |
-| clear | 393 kbit/s, 99.9885%, 32 dB | 304 kbit/s, 99.9897%, 32 dB |
-| studio | 643 kbit/s, 99.9993%, 44 dB | 497 kbit/s, 99.9994%, 44 dB |
+| clear | 430 kbit/s, 99.99% | 331 kbit/s, 99.99% |
+| studio | 675 kbit/s, 99.999% | 520 kbit/s, 99.999% |
+
+## The website's files
+
+The website writes the same files with the same ear model (`ear` in `site/home/pen.js`).
+Two things are its own. Loud waves are kept more exactly than the ear asks for: that
+costs little and brings the sum closer to the song (`most`). And the best quality depends
+on what came in, because a file bigger than the original helps nobody.
+
+| Level | *MONA LISA* | *Metre – Lost* | Three minutes |
+|---|---|---|---|
+| Studio, from a WAV or FLAC | 321 kbit/s, 99.99% | 243 kbit/s, 99.99% | 5.5 to 7.2 MB |
+| Studio, from a 320 kbit/s file | 214 kbit/s, 99.95% | 155 kbit/s, 99.98% | 3.5 to 4.8 MB |
+| Studio, from YouTube | 114 kbit/s, 99.6% | 84 kbit/s, 99.8% | 1.9 to 2.6 MB |
+| Clear | 79 kbit/s, 99.1% | 55 kbit/s, 99.5% | 1.2 to 1.8 MB |
+| Small | 41 kbit/s, 96.5% | 26 kbit/s, 98.0% | 0.6 to 0.9 MB |
+| Tiny | 17 kbit/s, 88.3% | 15 kbit/s, 96.0% | 0.3 to 0.4 MB |
+
+By two judges that share nothing with the writer, *Studio from YouTube* is level with AAC
+and MP3 at 128 kbit/s, *Clear* lies between AAC and Opus at 64 kbit/s, and *Small* does not
+reach Opus at 32 kbit/s. The numbers are in the same file; it was not a listening test.
 
 ## Can noise be an equation?
 
@@ -95,5 +114,5 @@ integer arithmetic; the tables that come from `atan` are written out in the
 page. The tests compare both decoders wave by wave and sample by sample.
 
 The website in `site/home/` uses a generated copy of that decoder (`core.js`), and
-its `pen.js` writes these files in the browser with a simpler ear model. Any
-decoder plays them; `m2m beat` makes the better file.
+its `pen.js` writes these files in the browser. `tests/test_score_text.py` holds the
+page's files and its ear to Python's.

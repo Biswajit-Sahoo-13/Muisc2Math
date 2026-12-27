@@ -101,7 +101,7 @@ used.
 |---|---|---|
 | `B` | beat equations | `m2m beat --quality normal` |
 | `W` | a song as waves (version 2 reaches 22 kHz), see [WAVE_EQUATIONS.md](WAVE_EQUATIONS.md) | `m2m beat`, or the website |
-| `T` | a song as text, one sound on each line | the website (`site/home/`) |
+| `T` | a song as text | the website (`site/home/`) |
 | `P` | a Math-DAW project: music *written* as equations | `m2m pack -i project.json` |
 | `R` | a RES ledger, every number its renderer reads | `m2m pack -i res_ledger.json` |
 | `X` | a RES ledger plus the exact residual | `m2m pack -i res_ledger.json --exact original.wav` |
@@ -116,7 +116,27 @@ A damaged file is refused, never played.
 
 ### Songs as text
 
-A file of kind `T`, or a plain `.txt` file, holds lines that are added together:
+A file of kind `T`, or a plain `.txt` file, holds lines that are added together. They
+come in two sorts. The first is the whole song, one moment on each line:
+
+    # mid(u) = 0.0001*sin(pi/2*sin(pi*(10.7666*u+1/4))^2) from u = -0.0232 to 0.0697, else 0
+    # length 137.22993
+    mid(t-1.486077)*(812cos48-455cos59+312cos70-98cos81)
+    side(t-1.486077)*(14cos48-14cos59-16cos70)
+    re(mid(t-1.532517)*(650e^(48i)-100e^(59i)))
+
+`812cos48` is short for `812*cos(2*pi*48*u)`, and `u` runs from the start of the moment,
+here `t - 1.486077`. `mid(u)` is a hill of 93 ms. The moments start 2048 samples apart
+and overlap, so that their sum is the song: it is the transform of
+[WAVE_EQUATIONS.md](WAVE_EQUATIONS.md) with blocks of one size, written out. `side` is the
+same hill, added on the left and taken away on the right, and `e^(48i)` inside `re( )` is
+the same wave as a turning arrow. The website keeps every wave the ear would miss and
+all the strong ones: 99.8% of the song's power, in 14,000 to 21,000 waves a second
+(`data/output/_scoreboard/wave/page.json`). That is some 30 MB of text for three minutes.
+The `.m2m` file of the same song holds the same kind of sums in 1 to 2 MB, so the text is
+for reading and changing, and the file for keeping.
+
+The second sort is short, one struck sound on each line:
 
     # length 137.20
     # name My song
@@ -125,9 +145,9 @@ A file of kind `T`, or a plain `.txt` file, holds lines that are added together:
     re(0.183*exp((-7.1+304.11i)*(t-0.512)+1.57i))*(0.512<t<0.862)
 
 They are a struck wave, a burst of noise between two pitches, and the first line
-again as a complex number. The website finds such lines in a song, one struck
-sound after the other. The result is a sketch you can read and edit, not a copy:
-for a copy, use waves. `src/score_text.py` plays the same three forms. The website
+again as a complex number. The website finds some 110 such lines a second in a song,
+one struck sound after the other. The result is a sketch, about 70 to 80% of the song's
+power. `src/score_text.py` plays every form shown here. The website
 also plays free formulas, such as `y = 3sin(2π·220t)e^(-5·mod(t,0.5))`; Python
 refuses those.
 

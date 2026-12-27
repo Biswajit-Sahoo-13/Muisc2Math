@@ -158,7 +158,8 @@ def test_t1_api_01_health_and_cors_headers(live_server):
     _, port = live_server
     code, headers, body = http_json(port, "GET", "/api/health")
     assert code == 200
-    assert body == {"ok": True, "engine": "m2m-res"}
+    assert body == {"ok": True, "engine": "m2m-res", "links": body.get("links")}
+    assert isinstance(body["links"], bool)                                  # whether this computer can fetch YouTube links
     assert headers.get("access-control-allow-origin") == "*"
 
     for ep in ("/api/graphs", "/api/recreate"):

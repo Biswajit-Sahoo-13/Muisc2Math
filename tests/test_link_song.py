@@ -1,5 +1,6 @@
 """YouTube links: what may reach yt-dlp, and who may ask. Nothing here touches the network."""
 import json
+import subprocess
 import threading
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
@@ -31,6 +32,35 @@ def test_the_command_ends_with_the_clean_address(monkeypatch, tmp_path):
     monkeypatch.setattr(link_song, "_help", lambda program: "")
     line = link_song.command("yt-dlp", ID, tmp_path)
     assert line[-2:] == ["--", f"https://www.youtube.com/watch?v={ID}"] and "--ignore-config" in line and "--no-playlist" in line
+
+
+def a_reader(monkeypatch, *errors):
+    """A yt-dlp that fails with each of ``errors`` in turn, and then delivers."""
+    asked = []
+
+    def run(line, **_):
+        asked.append(line)
+        if len(asked) <= len(errors):
+            return subprocess.CompletedProcess(line, 1, "", f"ERROR: [youtube] aqz-KE-bpKQ: {errors[len(asked) - 1]}\n")
+        Path(line[line.index("-o") + 1].replace("%(ext)s", "webm")).write_bytes(b"sound")
+        return subprocess.CompletedProcess(line, 0, "A title\n", "")
+
+    monkeypatch.setattr(link_song, "reader", lambda: "yt-dlp")
+    monkeypatch.setattr(link_song, "_HELP", {"yt-dlp": ""})
+    monkeypatch.setattr(link_song.subprocess, "run", run)
+    return asked
+
+
+def test_youtube_is_asked_a_second_time_when_it_stumbles(monkeypatch):
+    asked = a_reader(monkeypatch, "unable to download video data: HTTP Error 403: Forbidden")
+    assert link_song.fetch("https://youtu.be/aqz-KE-bpKQ") == (b"sound", "audio/webm", "A title") and len(asked) == 2
+
+
+def test_a_video_that_is_gone_is_asked_for_once(monkeypatch):
+    asked = a_reader(monkeypatch, "Video unavailable. This video is private")
+    with pytest.raises(RuntimeError, match="YouTube said: Video unavailable"):
+        link_song.fetch("https://youtu.be/aqz-KE-bpKQ")
+    assert len(asked) == 1
 
 
 def test_without_yt_dlp_it_says_so(monkeypatch):

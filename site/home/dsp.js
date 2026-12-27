@@ -74,11 +74,11 @@ const DSP = (() => {
   }
   /* ---- the pen: see pen.js ---- */
   let say = null; const whole = (s) => s.L.length % N ? sound(s.L, s.R) : song(s.L, s.R);
-  const sheet = (text, limit) => { const s = PEN.sheet(text, limit, say); return { ...whole(s), text, name: s.name, count: s.count }; }, strike = (l, r, name, per) => { const s = PEN.strike(l, r, name, per, say); return { ...whole(s), text: s.text, name, count: s.lines }; }, lines = (l, r, name, per) => PEN.lines(l, r, name, per, null, say);
+  const sheet = (text, limit) => { const s = PEN.sheet(text, limit, say); return { ...whole(s), text, name: s.name, count: s.count, waves: s.waves }; }, strike = (l, r, name, per) => { const s = PEN.strike(l, r, name, per, say); return { ...whole(s), text: s.text, name, count: s.lines }; }, lines = (l, r, name, per) => PEN.lines(l, r, name, per, null, say), moments = (l, r, name) => PEN.moments(l, r, name, undefined, say);
   /* reads a finished file back and compares it with the song, sample by sample */
   async function check(bytes, l, r) { const a = CORE.work(await CORE.unpack(bytes)); let xy = 0, xx = 1e-20, yy = 1e-20; for (let i = 0; i < l.length; i++) { const p = a.L[i] || 0, q = a.R[i] || 0; xy += l[i] * p + r[i] * q; xx += l[i] * l[i] + r[i] * r[i]; yy += p * p + q * q; } return { match: 100 * xy * xy / (xx * yy) }; }
   const write = (l, r, meta, gdb) => ({ bytes: PEN.waves(l, r, meta, gdb, say) }), seal = async (text) => ({ bytes: await PEN.seal(text) });
   async function m2m(bytes, limit) { if (bytes[3] === 84) return sheet(await PEN.unseal(bytes), limit); const s = await CORE.unpack(bytes), a = CORE.work(s), n = Math.min(a.L.length, limit); return { ...sound(a.L.slice(0, n), a.R.slice(0, n)), name: s.name || "Equation file" }; }
-  return { SR, N, LEN, BEAT, cosines, join, blank, grow, strengthsAt, noise, stem, shots, equation, sound, m2m, sheet, strike, lines, write, check, seal, tell: (f) => { say = f; } };
+  return { SR, N, LEN, BEAT, cosines, join, blank, grow, strengthsAt, noise, stem, shots, equation, sound, m2m, sheet, strike, lines, moments, write, check, seal, tell: (f) => { say = f; } };
 })();
 if (typeof document === "undefined" && typeof postMessage === "function") onmessage = async ({ data: { id, op, args } }) => { DSP.tell((part) => postMessage({ id, part })); try { const out = await DSP[op](...args); postMessage({ id, out }, out.bytes ? [out.bytes.buffer] : !out.P ? [] : [...new Set([...out.P, ...out.C, ...(out.parts ? [out.parts.hit, out.parts.mid] : [])].map((x) => x.buffer))]); } catch (e) { postMessage({ id, error: e.message }); } };

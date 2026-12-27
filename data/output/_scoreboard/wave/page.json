@@ -1,0 +1,325 @@
+{
+ "what": "The website's writer (site/home/pen.js), read back and compared, next to m2m beat and to common formats, on 25 s of two songs",
+ "judges": {
+  "match_pct": "share of the waveform's power that is reproduced",
+  "noise_over_mask_db": "error against a Johnston (1988) masking threshold between 100 Hz and 15.5 kHz, written separately from the writer's ear model; below 0 is hidden on average",
+  "moments_over_mask_pct": "share of moments where some band of the error is 3 dB above that threshold",
+  "spectrogram_similarity": "NSIM on 40 mel bands, 1 is the same"
+ },
+ "text": {
+  "MONA LISA, 25 s": {
+   "waves": 527052,
+   "letters": 5520000.0
+  },
+  "Metre - Lost, 1:00 to 1:25": {
+   "waves": 356564,
+   "letters": 3750000.0
+  }
+ },
+ "rows": [
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, the whole song as text (8 bits a letter)",
+   "kbps": 1766.4,
+   "match_pct": 99.804,
+   "noise_over_mask_db": -4.63,
+   "moments_over_mask_pct": 34.2,
+   "spectrogram_similarity": 0.9746
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "m2m beat --quality studio",
+   "allowed_noise_db": -38,
+   "kbps": 674.5,
+   "match_pct": 99.999,
+   "noise_over_mask_db": -38.11,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 1.0
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "m2m beat --quality clear",
+   "allowed_noise_db": -26,
+   "kbps": 429.8,
+   "match_pct": 99.992,
+   "noise_over_mask_db": -26.78,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 0.9999
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Studio for an uncompressed original",
+   "allowed_noise_db": -20,
+   "kbps": 321.3,
+   "match_pct": 99.992,
+   "noise_over_mask_db": -22.67,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 0.9999
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Studio for a 320 kbit/s original",
+   "allowed_noise_db": -12,
+   "kbps": 214.1,
+   "match_pct": 99.948,
+   "noise_over_mask_db": -14.45,
+   "moments_over_mask_pct": 0.6,
+   "spectrogram_similarity": 0.9991
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "AAC 128 (ffmpeg)",
+   "kbps": 141.0,
+   "match_pct": 98.675,
+   "noise_over_mask_db": -3.35,
+   "moments_over_mask_pct": 41.4,
+   "spectrogram_similarity": 0.9827
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "MP3 128 (LAME)",
+   "kbps": 128.4,
+   "match_pct": 99.123,
+   "noise_over_mask_db": -5.27,
+   "moments_over_mask_pct": 30.4,
+   "spectrogram_similarity": 0.9887
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Studio for a smaller original",
+   "allowed_noise_db": -4,
+   "kbps": 114.4,
+   "match_pct": 99.62,
+   "noise_over_mask_db": -5.95,
+   "moments_over_mask_pct": 13.5,
+   "spectrogram_similarity": 0.9924
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Clear",
+   "allowed_noise_db": -1,
+   "kbps": 79.4,
+   "match_pct": 99.117,
+   "noise_over_mask_db": -2.57,
+   "moments_over_mask_pct": 65.4,
+   "spectrogram_similarity": 0.9725
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "Opus 64",
+   "kbps": 73.7,
+   "match_pct": 97.779,
+   "noise_over_mask_db": -2.85,
+   "moments_over_mask_pct": 45.2,
+   "spectrogram_similarity": 0.9818
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "AAC 64 (ffmpeg)",
+   "kbps": 66.5,
+   "match_pct": 93.999,
+   "noise_over_mask_db": 2.41,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.8856
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "MP3 64 (LAME)",
+   "kbps": 64.2,
+   "match_pct": 96.66,
+   "noise_over_mask_db": 0.08,
+   "moments_over_mask_pct": 96.3,
+   "spectrogram_similarity": 0.8312
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Small",
+   "allowed_noise_db": 4,
+   "kbps": 41.5,
+   "match_pct": 96.485,
+   "noise_over_mask_db": 3.67,
+   "moments_over_mask_pct": 98.0,
+   "spectrogram_similarity": 0.8947
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "Opus 32",
+   "kbps": 37.2,
+   "match_pct": 93.465,
+   "noise_over_mask_db": 2.28,
+   "moments_over_mask_pct": 98.7,
+   "spectrogram_similarity": 0.9293
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "MP3 32 (LAME)",
+   "kbps": 32.1,
+   "match_pct": 93.821,
+   "noise_over_mask_db": 3.07,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.5496
+  },
+  {
+   "song": "MONA LISA, 25 s",
+   "made_by": "website, Tiny",
+   "allowed_noise_db": 9,
+   "kbps": 17.2,
+   "match_pct": 88.308,
+   "noise_over_mask_db": 8.19,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.7628
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, the whole song as text (8 bits a letter)",
+   "kbps": 1200.1,
+   "match_pct": 99.802,
+   "noise_over_mask_db": -3.18,
+   "moments_over_mask_pct": 54.9,
+   "spectrogram_similarity": 0.9809
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "m2m beat --quality studio",
+   "allowed_noise_db": -38,
+   "kbps": 519.8,
+   "match_pct": 99.999,
+   "noise_over_mask_db": -37.53,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 1.0
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "m2m beat --quality clear",
+   "allowed_noise_db": -26,
+   "kbps": 330.8,
+   "match_pct": 99.996,
+   "noise_over_mask_db": -25.85,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 1.0
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Studio for an uncompressed original",
+   "allowed_noise_db": -20,
+   "kbps": 242.6,
+   "match_pct": 99.996,
+   "noise_over_mask_db": -20.15,
+   "moments_over_mask_pct": 0.0,
+   "spectrogram_similarity": 0.9998
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Studio for a 320 kbit/s original",
+   "allowed_noise_db": -12,
+   "kbps": 155.3,
+   "match_pct": 99.976,
+   "noise_over_mask_db": -11.67,
+   "moments_over_mask_pct": 1.8,
+   "spectrogram_similarity": 0.9988
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "AAC 128 (ffmpeg)",
+   "kbps": 139.5,
+   "match_pct": 99.836,
+   "noise_over_mask_db": -5.09,
+   "moments_over_mask_pct": 21.0,
+   "spectrogram_similarity": 0.99
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "MP3 128 (LAME)",
+   "kbps": 128.4,
+   "match_pct": 99.915,
+   "noise_over_mask_db": -6.89,
+   "moments_over_mask_pct": 6.1,
+   "spectrogram_similarity": 0.9926
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Studio for a smaller original",
+   "allowed_noise_db": -4,
+   "kbps": 83.5,
+   "match_pct": 99.817,
+   "noise_over_mask_db": -3.46,
+   "moments_over_mask_pct": 38.5,
+   "spectrogram_similarity": 0.9873
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "AAC 64 (ffmpeg)",
+   "kbps": 66.7,
+   "match_pct": 99.069,
+   "noise_over_mask_db": 1.58,
+   "moments_over_mask_pct": 97.2,
+   "spectrogram_similarity": 0.9108
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "Opus 64",
+   "kbps": 65.7,
+   "match_pct": 99.225,
+   "noise_over_mask_db": -2.8,
+   "moments_over_mask_pct": 60.2,
+   "spectrogram_similarity": 0.9828
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "MP3 64 (LAME)",
+   "kbps": 64.2,
+   "match_pct": 99.485,
+   "noise_over_mask_db": -0.87,
+   "moments_over_mask_pct": 85.6,
+   "spectrogram_similarity": 0.876
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Clear",
+   "allowed_noise_db": -1,
+   "kbps": 55.0,
+   "match_pct": 99.525,
+   "noise_over_mask_db": -0.12,
+   "moments_over_mask_pct": 86.2,
+   "spectrogram_similarity": 0.9627
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "Opus 32",
+   "kbps": 33.9,
+   "match_pct": 98.179,
+   "noise_over_mask_db": 2.67,
+   "moments_over_mask_pct": 93.5,
+   "spectrogram_similarity": 0.9336
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "MP3 32 (LAME)",
+   "kbps": 32.1,
+   "match_pct": 98.969,
+   "noise_over_mask_db": 3.18,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.6249
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Small",
+   "allowed_noise_db": 4,
+   "kbps": 26.5,
+   "match_pct": 98.031,
+   "noise_over_mask_db": 5.4,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.8984
+  },
+  {
+   "song": "Metre - Lost, 1:00 to 1:25",
+   "made_by": "website, Tiny",
+   "allowed_noise_db": 9,
+   "kbps": 14.5,
+   "match_pct": 95.97,
+   "noise_over_mask_db": 8.52,
+   "moments_over_mask_pct": 100.0,
+   "spectrogram_similarity": 0.7934
+  }
+ ]
+}

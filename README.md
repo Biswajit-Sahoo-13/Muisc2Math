@@ -40,12 +40,15 @@ install. Scroll, and it opens to show how a song becomes waves.
 
 - Drop in a song, an MP4 video, an `.m2m` file or a text of equations, and turn a
   knob to choose how many waves play.
-- Save the song as `.m2m` in the page, or write it down as text, one line for each
-  sound: `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
+- Read your song as equations: all of it, 99.8% of its power, as lines like
+  `mid(t-1.486077)*(812cos48-455cos59+312cos70)`, with `cos` or with `e` and `i`. Change a
+  number and hear it. Or a short version with one line for each sound:
+  `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
 - Take your song apart: the band's players are its kick, clap, hats, bass, chords and
   melody. Pull one out, or let the band's own drums follow the song's beat.
-- Levels writes your song in three qualities, reads each file back and shows how much is
-  left: 300 kbit/s and more, up to 22 kHz, when it should sound like the original.
+- Save it as `.m2m`. Levels writes your song in up to four qualities, reads each file back
+  and shows how much is left. Three minutes take 1.2 to 1.8 MB at 99% and more, about half
+  of what YouTube sends, or 0.3 MB if it only has to be recognised.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
 **YouTube links** need the engine on your own computer, because YouTube gives its sound to
@@ -1183,7 +1186,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **788 tests across 94 test files**:
+The repository contains a comprehensive automated test suite consisting of **802 tests across 94 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1339,7 +1342,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 788 tests across 94 modules spanning 10 architectural domains
+├── tests/                      # 802 tests across 94 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

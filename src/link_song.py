@@ -66,11 +66,24 @@ def _help(program: str) -> str:
     return _HELP[program]
 
 
+# a second try changes nothing about these
+_FINAL = re.compile(r"unavailable|not available|private|removed|terminated|sign in|members|copyright|country|is live|too long", re.I)
+
+
 def fetch(link: str, timeout: float = 240.0) -> Tuple[bytes, str, str]:
     """``(the sound file, its media type, the video's title)``."""
     video, program = video_id(link), reader()
     if not program:
         raise RuntimeError("yt-dlp is not installed on this computer")
+    try:
+        return _once(program, video, timeout)
+    except RuntimeError as error:                                           # YouTube turns a request away now and then, and takes the next
+        if _FINAL.search(str(error)):
+            raise
+        return _once(program, video, timeout)
+
+
+def _once(program: str, video: str, timeout: float) -> Tuple[bytes, str, str]:
     with tempfile.TemporaryDirectory(prefix="m2m-link-") as folder:
         try:
             run = subprocess.run(command(program, video, Path(folder)), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **_QUIET)

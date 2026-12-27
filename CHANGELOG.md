@@ -21,8 +21,9 @@
   melody, and its own rhythms follow the song's beat.
 - The score writes any song down by itself, and Levels measures the song that is playing.
 - Clear files: `--quality clear` and `studio`, up to 22 kHz (wave format version 2).
-- Songs as text (`.m2m` kind `T`, `src/score_text.py`): one decaying wave or
-  burst of noise on each line. The website writes them, and `m2m unpack` plays them.
+- Songs as text (`.m2m` kind `T`, `src/score_text.py`): the whole song, one moment on each
+  line, or a short version with one decaying wave or burst of noise on each line. The
+  website writes them, and `m2m unpack` plays them.
 - Noise from a single equation: white noise, rain and ocean waves.
 
 ### Fixed
@@ -34,6 +35,11 @@
 - Sounds shorter than 0.07 seconds could crash Python (D18).
 - The website sent recordings through a limiter, and its files stopped at 16 kHz.
 - The first song put in the radio did not start at its beginning.
+- The website's text gave back about 72% of a song. It now holds 99.8%.
+- The website saved files bigger than the original: 8.4 MB for a song that YouTube sends in
+  3.1 MB. It now uses the engine's ear model, and no quality is offered that would be
+  bigger than the original.
+- A YouTube link failed when YouTube turned the first request away. The engine asks again.
 
 ## 0.1.0
 
