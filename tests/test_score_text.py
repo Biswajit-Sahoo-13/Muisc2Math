@@ -1,4 +1,4 @@
-"""Songs as text, and the website's own pen: what the page writes, Python reads."""
+"""Songs as text, the website's own pen and its live tape: what the page writes, Python reads."""
 import importlib.util
 import json
 import math
@@ -25,10 +25,10 @@ re(0.3*exp((-2.5+4146.9i)*(t-0.4)+1.2i))*(0.4<t<1.1)
 
 
 def in_the_page(tmp_path: Path, code: str, *args: str) -> np.ndarray:
-    """Runs ``code`` with the website's CORE and PEN; it writes ``args[0]`` and returns ``{L, R}``."""
+    """Runs ``code`` with the website's CORE, PEN and DSP; it writes ``args[0]`` and returns ``{L, R}``."""
     run = tmp_path / "run.cjs"
     run.write_text("const fs=require('fs'),[,,home,out,...args]=process.argv,"
-                   "{CORE,PEN}=new Function(fs.readFileSync(home+'/core.js','utf8')+fs.readFileSync(home+'/pen.js','utf8')+'return {CORE,PEN}')();"
+                   "{CORE,PEN,DSP}=new Function(['core','pen','dsp'].map((f)=>fs.readFileSync(home+'/'+f+'.js','utf8')).join('\\n')+'return {CORE,PEN,DSP}')();"
                    "(async()=>{const {L,R}=await (async()=>{" + code + "})();const y=new Float32Array(2*L.length);"
                    "L.forEach((v,i)=>{y[2*i]=v;y[2*i+1]=R[i]});fs.writeFileSync(out,Buffer.from(y.buffer))})()", encoding="utf-8")
     subprocess.run([NODE, str(run), str(HOME), str(tmp_path / "page.f32"), *args], check=True, timeout=60)
@@ -77,6 +77,14 @@ def test_a_song_saved_in_the_page_plays_in_python(tmp_path):
     assert data[:4] == b"M2MW" and sr == 44100 and mine.shape == page.shape == song.shape
     assert np.abs(page - mine).max() < 1e-5
     assert np.sum(mine * song) ** 2 / (np.sum(mine ** 2) * np.sum(song ** 2, dtype=float)) > 0.97
+
+
+@needs_node
+def test_a_tape_that_is_still_recording_holds_the_finished_waves(tmp_path):
+    """The radio plays another tab while it records it; block by block must give the waves of the whole file."""
+    off = in_the_page(tmp_path, "const N=DSP.N,n=24*N,L=Float32Array.from({length:n},(_,i)=>i<N||i>=n-N?0:.4*Math.sin(i*.05)+.2*Math.sin(i*i*1e-7)),R=L.map((v,i)=>.6*v+.1*L[n-1-i]),t=DSP.blank(2),whole=DSP.sound(L,R);"
+                      "for(let b=0;b<24;b++)DSP.grow(t,L.subarray(b*N,b*N+N),R.subarray(b*N,b*N+N));const off=(c)=>Float32Array.from({length:t.ready*N},(_,i)=>t.C[c][i]-whole.C[c][i]);return {L:off(0),R:off(1)}")
+    assert off.shape == (23 * 2048, 2) and np.abs(off).max() < 1e-6
 
 
 def test_the_website_carries_the_current_decoder():

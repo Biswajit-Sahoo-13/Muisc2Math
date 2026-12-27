@@ -42,6 +42,8 @@ install. Scroll, and it opens to show how a song becomes waves.
   knob to choose how many waves play.
 - Save the song as `.m2m` in the page, or write it down as text, one line for each
   sound: `0.12*exp(-19*(t-0.5))*cos(2*pi*55*(t-0.5))*(0.5<t<0.9)`.
+- Paste a YouTube link (Chrome or Edge, on a computer). The video opens in a small window,
+  and with your permission the radio listens to it and plays it as waves while it runs.
 - Type or paste an equation with `sin`, `cos`, `exp` or complex numbers, and hear it.
 
 With the full engine behind it, on your own computer:
@@ -1167,7 +1169,7 @@ extension/
 
 ### Full Pytest Suite Execution
 
-The repository contains a comprehensive automated test suite consisting of **731 tests across 91 test files**:
+The repository contains a comprehensive automated test suite consisting of **740 tests across 91 test files**:
 
 ```bash
 # Run complete test suite (quiet mode)
@@ -1321,7 +1323,7 @@ ruff check .
 │   ├── bytebeat_url.py         # Dollchan-compatible share-link encoder/decoder
 │   ├── viral_math_reels.py     # Mathematical video animation and waveform visualization
 │   └── visualize.py            # Waveform, FFT spectrum, and comparison plotting utilities
-├── tests/                      # 731 tests across 91 modules spanning 10 architectural domains
+├── tests/                      # 740 tests across 91 modules spanning 10 architectural domains
 │   ├── test_res_loop*.py       # Domain 1: Loop convergence, OLA stitching, worker guards
 │   ├── test_res_bank*.py       # Domain 2: Hypothesis bank, modal bundles, noise classes
 │   ├── test_res_*lane*.py      # Domain 3: Spectral/MR-STFT referee lanes, fidelity, exact codec

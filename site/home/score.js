@@ -14,8 +14,8 @@
   $("savet").onclick = () => app.keep(`${app.clean(name) || "score"}.txt`, text(), tell); $("savem").onclick = () => work("Packing:", async () => { const { bytes } = await Deck.calc("seal", text()); await app.keep(`${app.clean(name) || "score"}.m2m`, bytes, tell); }); $("opent").onclick = () => $("file").click();
   for (const b of document.querySelectorAll("#pick button")) b.onclick = () => { const v = b.dataset.c === "1"; if (v === complex) return; const same = box.value === shown && plain; if (!same) plain = box.value; complex = v; for (const o of document.querySelectorAll("#pick button")) o.setAttribute("aria-pressed", o === b); show(plain, name); };
   box.addEventListener("input", count); box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) play(); });
-  /* paste anywhere: a file goes in the radio, equations go on the sheet and play */
-  addEventListener("paste", (e) => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const f = e.clipboardData?.files[0]; if (f) return app.load(f); const t = (e.clipboardData?.getData("text/plain") || "").trim(); if (t.length > 3 && /[=*^+()\/]/.test(t) && /[a-z0-9]/i.test(t)) { e.preventDefault(); $("score").scrollIntoView(); show(t); play(); } });
+  /* paste anywhere: a file goes in the radio, a link opens beside it, equations go on the sheet and play */
+  addEventListener("paste", (e) => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return; const f = e.clipboardData?.files[0]; if (f) return app.load(f); const t = (e.clipboardData?.getData("text/plain") || "").trim(); if (/^(https?:\/\/|www\.|youtu)\S+$/i.test(t)) { e.preventDefault(); app.link?.(t); return; } if (t.length > 3 && /[=*^+()\/]/.test(t) && /[a-z0-9]/i.test(t)) { e.preventDefault(); $("score").scrollIntoView(); show(t); play(); } });
   show(`# Every line is one sound, and they are added up. t is in seconds.
 0.6*exp(-7*mod(t,0.5))*sin(2*pi*(48*mod(t,0.5)+5*(1-exp(-28*mod(t,0.5)))))
 0.16*exp(-45*mod(t+0.25,0.5))*noise(6000,14000)

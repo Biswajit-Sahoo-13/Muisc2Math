@@ -44,6 +44,9 @@ runs locally in Python.
   A change goes live with
   `git push origin "$(git subtree split --prefix site/home)":refs/heads/gh-pages`
   (GitHub does not rebuild the page when a workflow pushes that branch).
+  YouTube links go through `ear.js`: it records a tab the visitor chooses to share.
+  Do not add a downloader, or YouTube's embedded player with recording: YouTube's
+  terms forbid both.
 - Bytes against fidelity for every format: `python tools/size_report.py`
   (`--check` compares with the committed report).
 

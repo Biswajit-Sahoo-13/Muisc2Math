@@ -13,6 +13,8 @@
   equations while they play, and `tools/build_beat_page.py` to put songs on one page.
 - [The radio](https://biswajit-sahoo-13.github.io/Muisc2Math/) (`site/home/`): a website that plays a song from its waves, opens to
   show how that works, takes videos, and saves `.m2m` files in the page.
+- The radio listens to another browser tab: paste a YouTube link, and its sound becomes
+  waves while it plays. Links to sound files open directly.
 - Songs as text (`.m2m` kind `T`, `src/score_text.py`): one decaying wave or
   burst of noise on each line. The website writes them, and `m2m unpack` plays them.
 - Noise from a single equation: white noise, rain and ocean waves.

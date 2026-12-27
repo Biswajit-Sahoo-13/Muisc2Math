@@ -18,11 +18,18 @@ const DSP = (() => {
   }
   /* The border between two neighbouring blocks, a before b. */
   function join(a, ao, b, bo) { for (let m = 0; m < H; m++) { const p = ao + N - 1 - m, x = a[p], y = b[bo + m]; a[p] = wc[m] * x + ws[m] * y; b[bo + m] = wc[m] * y - ws[m] * x; } }
+  const fold = (x, e, b) => { for (let m = 0; m < H; m++) { const p = e + N - 1 - m, a = x[p], d = x[b + m]; x[p] = wc[m] * a - ws[m] * d; x[b + m] = ws[m] * a + wc[m] * d; } };
   function strengths(pcm) {
     const x = Float32Array.from(pcm), n = x.length;
-    for (let b = 0; b < n; b += N) { const e = (b - N + n) % n; for (let m = 0; m < H; m++) { const p = e + N - 1 - m, a = x[p], d = x[b + m]; x[p] = wc[m] * a - ws[m] * d; x[b + m] = ws[m] * a + wc[m] * d; } }
+    for (let b = 0; b < n; b += N) fold(x, (b - N + n) % n, b);
     for (let b = 0; b < n; b += N) cosines(x, b);
     return x;
+  }
+  /* a tape that is still being recorded, one block of 2048 samples at a time. A block's waves are known when the next one is in: `ready` counts those */
+  const blank = (seconds) => { const n = Math.ceil(seconds * SR / N) * N, two = () => [new Float32Array(n), new Float32Array(n)]; return { P: two(), C: two(), got: 0, ready: 0, live: true }; };
+  function grow(t, ...sides) {
+    const o = t.got * N; if (o >= t.P[0].length) return false;
+    sides.forEach((v, c) => { const x = t.C[c]; t.P[c].set(v, o); x.set(v, o); if (o) { fold(x, o - N, o); cosines(x, o - N); } else for (let m = 0; m < H; m++) x[m] *= wc[m]; }); t.ready = t.got++; return true;
   }
   const pack = (l, r) => ({ P: [l, r], C: [strengths(l), strengths(r)] });
 
@@ -66,6 +73,6 @@ const DSP = (() => {
   const sheet = (text, limit) => { const s = PEN.sheet(text, limit, say); return { ...whole(s), text, name: s.name, count: s.count }; }, strike = (l, r, name, per) => { const s = PEN.strike(l, r, name, per, say); return { ...whole(s), text: s.text, name, count: s.lines }; };
   const write = (l, r, meta, gdb) => ({ bytes: PEN.waves(l, r, meta, gdb, say) }), seal = async (text) => ({ bytes: await PEN.seal(text) });
   async function m2m(bytes, limit) { if (bytes[3] === 84) return sheet(await PEN.unseal(bytes), limit); const s = await CORE.unpack(bytes), a = CORE.work(s), n = Math.min(a.L.length, limit); return { ...sound(a.L.slice(0, n), a.R.slice(0, n)), name: s.name || "Equation file" }; }
-  return { SR, N, LEN, BEAT, cosines, join, stem, equation, sound, m2m, sheet, strike, write, seal, tell: (f) => { say = f; } };
+  return { SR, N, LEN, BEAT, cosines, join, blank, grow, stem, equation, sound, m2m, sheet, strike, write, seal, tell: (f) => { say = f; } };
 })();
 if (typeof document === "undefined" && typeof postMessage === "function") onmessage = async ({ data: { id, op, args } }) => { DSP.tell((part) => postMessage({ id, part })); try { const out = await DSP[op](...args); postMessage({ id, out }, out.bytes ? [out.bytes.buffer] : [...new Set([...out.P, ...out.C].map((x) => x.buffer))]); } catch (e) { postMessage({ id, error: e.message }); } };
