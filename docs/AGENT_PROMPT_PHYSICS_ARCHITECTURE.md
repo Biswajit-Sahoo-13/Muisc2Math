@@ -2,7 +2,7 @@
 
 > **How to use this.** Attach `PROJECT_BUNDLE.md` to the agent session, then
 > paste everything below the line as the request. The bundle is one file
-> containing ten files in reading order; the agent needs no further context
+> containing eleven files in reading order; the agent needs no further context
 > to start. `PROJECT_BUNDLE.zip` is only needed if the agent must edit the
 > raw sources rather than reason about them.
 
@@ -16,7 +16,7 @@ those equations back to audio. The output is not a waveform — it is a short
 set of equations a person can open, read, edit and re-render. That is the
 product.
 
-The attached `PROJECT_BUNDLE.md` contains ten files from the repository in
+The attached `PROJECT_BUNDLE.md` contains eleven files from the repository in
 reading order, with a navigation header. Read the header first; it states
 the project shape, the measured numbers and the file index. Then read the
 files in the order given, in full. Do not guess at what a file does from

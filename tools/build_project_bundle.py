@@ -52,7 +52,7 @@ FILES = [
 
 HEADER = """# M2M (RES) - project bundle for an AI assistant
 
-This file contains ten files from the repository, concatenated in the order they
+This file contains eleven files from the repository, concatenated in the order they
 should be read. The headings below are the real repository paths, so anything
 quoted back can be located exactly.
 
